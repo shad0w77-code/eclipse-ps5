@@ -7,6 +7,7 @@
 #pragma once
 
 #include "eclipse_bitrate_advisor.hpp"
+#include "eclipse_hidden_apps.hpp"
 #include "eclipse_net_test.hpp"
 #include "eclipse_presets.hpp"
 #include "launcher/launcher_model.hpp"
@@ -228,6 +229,7 @@ class View
                              bool host_online) const;
     void activate_quick_card(int index, hui::ui::Feedback &feedback);
     bool quality_high_load() const;
+    std::string current_host_key() const;
     void draw_app_art(hui::ui::Canvas &canvas, const hui::gfx::Rect &art, float radius,
                       const hui::ui::CardItem &item) const;
     void draw_settings(hui::ui::Canvas &canvas, hui::ui::Painter &paint) const;
@@ -288,6 +290,8 @@ class View
     hui::ui::Spinner loading_apps_;
     int games_zone_ = 0;
     std::vector<Artwork> artwork_;
+    std::vector<unsigned> visible_app_indices_;
+    bool show_hidden_apps_ = false;
     std::vector<std::uint32_t> released_;
     std::string art_host_;
     // Settings

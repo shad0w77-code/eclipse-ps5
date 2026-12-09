@@ -144,6 +144,7 @@ enum FormId
     kEclipseLatency,
     kEclipseOverlayStyle,
     kEclipseNetTest,
+    kEclipseShowHidden,
 };
 
 constexpr hui::gfx::Rect kNetTestPanel{960.0f - 580.0f, 195.0f, 1160.0f, 690.0f};
@@ -679,6 +680,7 @@ void View::build()
     form_.row(kEclipseNetTest)->chevron = true;
     form_.row(kEclipseNetTest)->description =
         i18n::tr("Measures ping and UDP streaming speed to the selected PC.");
+    form_.add_toggle(kEclipseShowHidden, i18n::tr("Show hidden apps"), false);
     form_.style.row_height = 66.0f;
     form_.style.header_height = 54.0f;
     form_.style.label_size = 26.0f;
@@ -1007,15 +1009,26 @@ void View::sync_games()
             released_.push_back(art.texture);
         artwork_.clear();
     }
+    const std::string host_key = current_host_key();
+    visible_app_indices_.clear();
     std::vector<ui::CardItem> items;
+    int focused_vis = -1;
     for (unsigned index = 0; index < backend.app_count; ++index)
     {
         const moonlight_backend_app_t &app = backend.apps[index];
+        const bool hidden = !host_key.empty() && eclipse::is_app_hidden(host_key, app.id);
+        if (hidden && !show_hidden_apps_)
+            continue;
+        if (index == model_.selected_app())
+            focused_vis = static_cast<int>(visible_app_indices_.size());
+        visible_app_indices_.push_back(index);
         ui::CardItem item;
         item.title = app.name;
         item.tag = app.id;
         if (backend.current_app_id == app.id)
             item.badge = i18n::tr("Running");
+        else if (hidden)
+            item.badge = i18n::tr("Hidden");
         if (const Artwork *art = artwork(app.id))
         {
             item.texture = art->texture;
@@ -1053,7 +1066,17 @@ void View::sync_games()
     apps_.set_bounds(apps_.bounds());
     apps_.set_items(std::move(items));
     if (count > 0)
-        apps_.set_focus(std::min(static_cast<int>(model_.selected_app()), count - 1), true);
+    {
+        if (focused_vis >= 0)
+        {
+            apps_.set_focus(focused_vis, true);
+        }
+        else
+        {
+            apps_.set_focus(0, true);
+            model_.SelectApp(visible_app_indices_[0]);
+        }
+    }
     if (count > 0 && !had_apps)
         apps_.enter();
     shelf_.set_count(count);
@@ -1153,10 +1176,18 @@ void View::sync_settings_from_config()
         std::clamp(static_cast<int>(prosperolight::client_preferences().overlay_level) - 1, 0, 2);
     form_.set_choice(kEclipseOverlayStyle, overlay_idx);
     form_.row(kEclipseNetTest)->disabled = (host == nullptr);
+    form_.set_toggle(kEclipseShowHidden, show_hidden_apps_);
 }
 
 void View::apply_setting(int id)
 {
+    if (id == kEclipseShowHidden)
+    {
+        show_hidden_apps_ = form_.toggle_value(kEclipseShowHidden);
+        sync_games();
+        apply_ambient(false);
+        return;
+    }
     if (model_.session_only())
         return;
     prosperolight_debug_line("setting", "row %d changed", id);
@@ -1826,8 +1857,29 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     }
     else if (input.is_pressed(Action::north))
     {
-        feedback.play(audio::Cue::select, 1.1f);
-        model_.Refresh(true);
+        if (screen_ == 1 && games_zone_ == 0 && !visible_app_indices_.empty())
+        {
+            const int vis =
+                std::clamp(apps_.focus(), 0, static_cast<int>(visible_app_indices_.size()) - 1);
+            const unsigned raw = visible_app_indices_[static_cast<std::size_t>(vis)];
+            const moonlight_backend_snapshot_t &backend = model_.backend();
+            if (raw < backend.app_count)
+            {
+                const moonlight_backend_app_t &app = backend.apps[raw];
+                const bool now_hidden =
+                    eclipse::toggle_app_hidden(current_host_key(), app.id, !model_.session_only());
+                feedback.play(audio::Cue::toggle);
+                toasts_.push(ui::StatusKind::info, app.name,
+                             i18n::tr(now_hidden ? "Hidden" : "Show"));
+                sync_games();
+                apply_ambient(false);
+            }
+        }
+        else
+        {
+            feedback.play(audio::Cue::select, 1.1f);
+            model_.Refresh(true);
+        }
     }
     else if (input.is_pressed(Action::west) && (screen_ == 1 || model_.backend().current_app_id))
     {
@@ -2109,6 +2161,16 @@ void View::set_games_zone(int zone, ui::Feedback &feedback)
     feedback.play(audio::Cue::focus);
 }
 
+std::string View::current_host_key() const
+{
+    const moonlight_backend_snapshot_t &backend = model_.backend();
+    if (backend.host[0])
+        return backend.host;
+    if (const moonlight_config_host_t *host = model_.selected_host())
+        return host->address;
+    return {};
+}
+
 bool View::quality_high_load() const
 {
     const moonlight_config_t &config = model_.config();
@@ -2245,6 +2307,14 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
             else if (!backend.online && model_.can_wake_selected() &&
                      model_.wake_state() == WakeState::none)
                 model_.WakeSelectedHost();
+            else if (model_.backend_valid() && backend.online && backend.paired &&
+                     backend.app_count > 0)
+            {
+                show_hidden_apps_ = true;
+                sync_settings_from_config();
+                sync_games();
+                apply_ambient(false);
+            }
             else
                 model_.Refresh(false);
             feedback.play(audio::Cue::select);
@@ -2256,15 +2326,25 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
         const ui::Event event = apps_.handle(input, feedback);
         if (event == ui::Event::moved)
         {
-            model_.SelectApp(static_cast<unsigned>(apps_.focus()));
+            const int vis =
+                std::clamp(apps_.focus(), 0, static_cast<int>(visible_app_indices_.size()) - 1);
+            const unsigned raw = visible_app_indices_[static_cast<std::size_t>(vis)];
+            model_.SelectApp(raw);
             const moonlight_backend_snapshot_t &backend = model_.backend();
-            start_.label = backend.apps[model_.selected_app()].id == backend.current_app_id
-                               ? i18n::tr("Resume stream")
-                               : i18n::tr("Start stream");
+            if (model_.selected_app() < backend.app_count)
+                start_.label = backend.apps[model_.selected_app()].id == backend.current_app_id
+                                   ? i18n::tr("Resume stream")
+                                   : i18n::tr("Start stream");
             apply_ambient(false);
         }
         else if (event == ui::Event::activated)
         {
+            if (!visible_app_indices_.empty())
+            {
+                const int vis =
+                    std::clamp(apps_.focus(), 0, static_cast<int>(visible_app_indices_.size()) - 1);
+                model_.SelectApp(visible_app_indices_[static_cast<std::size_t>(vis)]);
+            }
             launch(feedback);
         }
         else if (event == ui::Event::none && apps_.exit() == Direction::right)
@@ -2511,7 +2591,6 @@ void View::draw(Frame &frame) const
 void View::draw_header(ui::Canvas &canvas, ui::Painter &paint) const
 {
     gfx::DrawList &list = canvas.list;
-    const ui::Theme &t = theme_;
     const Rect plate{kMargin, 58.0f, 54.0f, 54.0f};
     if (app_icon_)
         list.image(app_icon_, plate, {0, 0, 1, 1}, Color::rgb(0xffffff), 12.0f);
@@ -2520,68 +2599,16 @@ void View::draw_header(ui::Canvas &canvas, ui::Painter &paint) const
     if (!version_.empty())
         paint.body(version_, title_x, 111.0f, 18.0f, paint.page_text_muted());
 
-    if (screen_ == 1)
-    {
-        const moonlight_backend_snapshot_t &backend = model_.backend();
-        const moonlight_config_host_t *host = model_.selected_host();
-        const Busy busy = model_.busy();
-        const WakeState wake = model_.wake_state();
-        const bool valid = model_.backend_valid();
-        const bool ready = host && valid && backend.online && backend.paired;
-        const Color dot = !host                             ? t.text_muted
-                          : wake != WakeState::none         ? t.warning
-                          : !valid || model_.reconnecting() ? t.text_muted
-                          : ready                           ? t.success
-                          : backend.online                  ? t.warning
-                                                            : t.danger;
-        const char *state = busy == Busy::searching    ? i18n::tr("Checking")
-                            : !host                    ? i18n::tr("No PC selected")
-                            : wake != WakeState::none  ? i18n::tr("Checking")
-                            : busy == Busy::stopping   ? i18n::tr("Stopping the app")
-                            : busy == Busy::unpairing  ? i18n::tr("Unpairing")
-                            : busy == Busy::refreshing ? i18n::tr("Checking")
-                            : !valid                   ? i18n::tr("Checking")
-                            : model_.reconnecting()    ? i18n::tr("Reconnecting")
-                            : ready                    ? i18n::tr("Host ready")
-                            : backend.online           ? i18n::tr("Pairing required")
-                                                       : i18n::tr("Not answering");
-        std::string pill_txt;
-        if (host)
-        {
-            const char *name = backend.name[0] ? backend.name
-                               : host->name[0] ? host->name
-                                               : host->address;
-            pill_txt = std::string(name) + "  \xC2\xB7  " + state;
-        }
-        else
-        {
-            pill_txt = state;
-        }
-        constexpr float kMaxPillW = 520.0f;
-        const float text_w = paint.label_width(pill_txt, 19.0f);
-        const float pill_w = std::min(kMaxPillW, text_w + 54.0f);
-        const float pill_x = (kRight - 516.0f) - pill_w;
-        const Rect host_pill{pill_x, 68.0f, pill_w, 40.0f};
-        list.bordered_rect(host_pill, 20.0f, Color::rgb(0x121c30), 1.5f, Color::rgb(0x22334f));
-        list.circle(pill_x + 20.0f, 88.0f, 5.5f, dot);
-        if (ready)
-            list.glow({pill_x + 14.5f, 82.5f, 11.0f, 11.0f}, 5.5f, 8.0f, dot.with_alpha(0.45f));
-        paint.bounded_label(pill_txt, pill_x + 34.0f, 94.5f, 19.0f, t.text, pill_w - 50.0f);
-    }
-    else
-    {
-        // Tabs between the two shoulder buttons that turn them.
-        const ui::GlyphStyle keys = glyphs(paint);
-        const Rect first = tabs_.tab_rect(canvas.fonts, 0);
-        const Rect last = tabs_.tab_rect(canvas.fonts, kScreens - 1);
-        const Rect tb = tabs_.bounds();
-        const float l1_x =
-            std::max(first.x, tb.x) - 22.0f - ui::button_width(ui::Button::l1, 32.0f);
-        const float r1_x = std::min(last.x + last.w, tb.x + tb.w) + 22.0f;
-        ui::draw_button(list, canvas.fonts, keys, ui::Button::l1, l1_x, 88.0f, 32.0f);
-        tabs_.draw(canvas);
-        ui::draw_button(list, canvas.fonts, keys, ui::Button::r1, r1_x, 88.0f, 32.0f);
-    }
+    // Tabs between the two shoulder buttons that turn them, shown consistently on every screen.
+    const ui::GlyphStyle keys = glyphs(paint);
+    const Rect first = tabs_.tab_rect(canvas.fonts, 0);
+    const Rect last = tabs_.tab_rect(canvas.fonts, kScreens - 1);
+    const Rect tb = tabs_.bounds();
+    const float l1_x = std::max(first.x, tb.x) - 22.0f - ui::button_width(ui::Button::l1, 32.0f);
+    const float r1_x = std::min(last.x + last.w, tb.x + tb.w) + 22.0f;
+    ui::draw_button(list, canvas.fonts, keys, ui::Button::l1, l1_x, 88.0f, 32.0f);
+    tabs_.draw(canvas);
+    ui::draw_button(list, canvas.fonts, keys, ui::Button::r1, r1_x, 88.0f, 32.0f);
 
     profile_.draw(canvas);
     status_.draw(canvas);
@@ -2643,7 +2670,7 @@ void View::draw_footer(ui::Canvas &canvas, ui::Painter &paint) const
         paint.body(state, kMargin + 44.0f + width, 1018.0f, 24.0f, paint.page_text_muted());
     }
 
-    ui::Hint hints[5];
+    ui::Hint hints[6];
     int count = 0;
     if (screen_ == 0)
     {
@@ -2686,6 +2713,16 @@ void View::draw_footer(ui::Canvas &canvas, ui::Painter &paint) const
                                   : i18n::tr("Try again")};
         if (backend.current_app_id)
             hints[count++] = {ui::Button::square, i18n::tr("Stop app")};
+        if (games_zone_ == 0 && !visible_app_indices_.empty())
+        {
+            const int vis =
+                std::clamp(apps_.focus(), 0, static_cast<int>(visible_app_indices_.size()) - 1);
+            const unsigned raw = visible_app_indices_[static_cast<std::size_t>(vis)];
+            const bool focused_hidden =
+                raw < backend.app_count &&
+                eclipse::is_app_hidden(current_host_key(), backend.apps[raw].id);
+            hints[count++] = {ui::Button::triangle, i18n::tr(focused_hidden ? "Show" : "Hide")};
+        }
         hints[count++] = {ui::Button::options, i18n::tr("Settings")};
         hints[count++] = {ui::Button::circle, i18n::tr("PCs")};
     }
@@ -3008,6 +3045,12 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
                                           : i18n::tr("Pair it once with a PIN to see its apps.");
             state.action = i18n::tr("Pair this PC");
         }
+        else if (backend.app_count > 0)
+        {
+            state.title = i18n::tr("All apps are hidden");
+            state.body = i18n::tr("Show hidden apps");
+            state.action = i18n::tr("Show hidden apps");
+        }
         else
         {
             state.title = i18n::tr("No apps on this PC");
@@ -3020,7 +3063,20 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
         return;
     }
 
-    paint.label(i18n::tr("Games"), kMargin, 200.0f, 24.0f, quiet);
+    const float title_w = paint.label(i18n::tr("Games"), kMargin, 200.0f, 24.0f, quiet);
+    const unsigned hidden_count = eclipse::hidden_app_count(current_host_key());
+    if (hidden_count > 0u)
+    {
+        char hid_txt[64];
+        std::snprintf(hid_txt, sizeof(hid_txt), "%s (%u)",
+                      i18n::tr(show_hidden_apps_ ? "Show hidden apps" : "Hidden"), hidden_count);
+        const float hx = kMargin + title_w + 16.0f;
+        const float hw = std::min(300.0f, paint.label_width(hid_txt, 16.0f) + 26.0f);
+        list.bordered_rect({hx, 174.0f, hw, 32.0f}, 16.0f, Color::rgb(0x121c30), 1.5f,
+                           show_hidden_apps_ ? t.primary.with_alpha(0.6f) : Color::rgb(0x22334f));
+        paint.bounded_label(hid_txt, hx + hw * 0.5f, 195.0f, 16.0f,
+                            show_hidden_apps_ ? t.primary : quiet, hw - 16.0f, gfx::Align::center);
+    }
     if (backend.current_app_id != 0)
     {
         const char *running_name = i18n::tr("An app");

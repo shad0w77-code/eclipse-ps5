@@ -402,5 +402,10 @@
   "Overlay": "Overlay",
   "Latency": "Latency",
   "PS5 optimal": "PS5 optimal",
-  "High load": "High load"
+  "High load": "High load",
+  "Hide": "Hide",
+  "Show": "Show",
+  "Hidden": "Hidden",
+  "Show hidden apps": "Show hidden apps",
+  "All apps are hidden": "All apps are hidden"
 }

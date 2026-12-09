@@ -121,7 +121,7 @@
   "Host extensions": "Extensões do host",
   "Host ready": "Conectado",
   "Host resolution scale": "Escala de resolução",
-  "Host session": "Sessão do host",
+  "Host session": "PC host",
   "Important:": "Aviso:",
   "Keep it open, on the same network as this PS5.": "Mantenha aberto na mesma rede local do PS5.",
   "Kept in the app's own storage: no filesystem access at start-up.": "PS5 / app: Arquivos (Aviso)",
@@ -402,5 +402,10 @@
   "Overlay": "Overlay",
   "Latency": "Latência",
   "PS5 optimal": "Ideal PS5",
-  "High load": "Limite alto"
+  "High load": "Limite alto",
+  "Hide": "Ocultar",
+  "Show": "Mostrar",
+  "Hidden": "Oculto",
+  "Show hidden apps": "Mostrar apps ocultos",
+  "All apps are hidden": "Todos os apps estão ocultos"
 }
