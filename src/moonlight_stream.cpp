@@ -5679,7 +5679,7 @@ configure_stream:
     advisor.reset(bitrate_kbps / 1000u, options ? options->video_codec : 0u,
                   options ? options->stream_resolution : 0u, stream_fps);
     advisor_last_us = monotonic_us();
-    advisor_prev_stutters = stream_overlay::graph.total_stutters.load(std::memory_order_relaxed);
+    advisor_prev_stutters = stream_overlay::graph_total_stutters.load(std::memory_order_relaxed);
 
     while (!connection_terminated && !controller.requested_stop)
     {
@@ -5761,7 +5761,7 @@ configure_stream:
                 cur_obs = renderer.advisor_observed.load(std::memory_order_relaxed);
             }
             const uint32_t cur_stutters =
-                stream_overlay::graph.total_stutters.load(std::memory_order_relaxed);
+                stream_overlay::graph_total_stutters.load(std::memory_order_relaxed);
             if (cur_obs > advisor_prev_obs && dt_us > 0u)
             {
                 const uint64_t d_bytes =

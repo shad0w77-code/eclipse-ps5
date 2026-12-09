@@ -37,13 +37,13 @@
 #define KEYBOARD_SURFACE_BYTES (KEYBOARD_Y_BYTES + KEYBOARD_UV_BYTES)
 namespace stream_overlay
 {
+inline std::atomic<uint32_t> graph_total_stutters{0};
 struct FrameGraph
 {
     std::array<uint32_t, 180> samples{};
     unsigned count{}, next{};
     uint64_t previous{};
     bool active{};
-    std::atomic<uint32_t> total_stutters{0};
     void record(bool enabled, uint64_t now, uint32_t target_fps = 60u)
     {
         if (!enabled)
@@ -55,7 +55,7 @@ struct FrameGraph
         {
             count = next = 0;
             previous = 0;
-            total_stutters.store(0, std::memory_order_relaxed);
+            graph_total_stutters.store(0, std::memory_order_relaxed);
             active = true;
         }
         if (previous && now >= previous)
@@ -66,7 +66,7 @@ struct FrameGraph
             count = std::min(count + 1u, unsigned(samples.size()));
             const uint32_t stutter_us = std::max(34000u, 2200000u / std::max(30u, target_fps));
             if (dt_us > stutter_us)
-                total_stutters.fetch_add(1u, std::memory_order_relaxed);
+                graph_total_stutters.fetch_add(1u, std::memory_order_relaxed);
         }
         previous = now;
     }
@@ -368,7 +368,7 @@ inline void refresh_hud_surface(uint8_t *surface, const native_agc_metrics_t *me
             line, sizeof(line), "Network drops: %u.%02u%%  |  Bitrate: %u/%u Mbps  |  Stutters: %u",
             metrics->network_drop_percent_x100 / 100u, metrics->network_drop_percent_x100 % 100u,
             (metrics->bitrate_kbps + 500u) / 1000u, (metrics->target_bitrate_kbps + 500u) / 1000u,
-            graph.total_stutters.load(std::memory_order_relaxed));
+            graph_total_stutters.load(std::memory_order_relaxed));
     hud_line(luma, 5, text_luma, line);
     snprintf(line, sizeof(line), "Decoder drops: %u.%02u%% / not displayed: %u / est. total ~%u ms",
              metrics->decoder_drop_percent_x100 / 100u, metrics->decoder_drop_percent_x100 % 100u,
