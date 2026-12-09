@@ -5196,6 +5196,12 @@ int moonlight_stream_run(const moonlight_stream_options_t *options,
     uint32_t synthetic_motion_events = 0;
     uint32_t synthetic_motion_errors = 0;
     uint64_t synthetic_motion_next_us = 0;
+    eclipse::BitrateAdvisor advisor;
+    uint64_t advisor_last_us = 0;
+    uint64_t advisor_prev_bytes = 0;
+    uint64_t advisor_prev_drops = 0;
+    uint64_t advisor_prev_obs = 0;
+    uint32_t advisor_prev_stutters = 0;
     const char *host = options && options->host && options->host[0] ? options->host : "";
     const uint16_t host_port = options ? options->host_port : 0;
     const char *app_name =
@@ -5670,15 +5676,10 @@ configure_stream:
     if (options && options->synthetic_motion)
         synthetic_motion_next_us = monotonic_us();
 
-    eclipse::BitrateAdvisor advisor;
     advisor.reset(bitrate_kbps / 1000u, options ? options->video_codec : 0u,
                   options ? options->stream_resolution : 0u, stream_fps);
-    uint64_t advisor_last_us = monotonic_us();
-    uint64_t advisor_prev_bytes = 0;
-    uint64_t advisor_prev_drops = 0;
-    uint64_t advisor_prev_obs = 0;
-    uint32_t advisor_prev_stutters =
-        stream_overlay::graph.total_stutters.load(std::memory_order_relaxed);
+    advisor_last_us = monotonic_us();
+    advisor_prev_stutters = stream_overlay::graph.total_stutters.load(std::memory_order_relaxed);
 
     while (!connection_terminated && !controller.requested_stop)
     {

@@ -5,6 +5,7 @@
  */
 #pragma once
 #include "app_storage.hpp"
+#include <cstdint>
 #include <cstdio>
 namespace prosperolight
 {
