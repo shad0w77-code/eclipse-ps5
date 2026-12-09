@@ -73,6 +73,40 @@ BitrateLimit limit_for(unsigned fps)
     return {115.0f, 190.0f};
 }
 
+bool contains_ci(const std::string &haystack, const char *needle)
+{
+    if (!needle || !needle[0])
+        return false;
+    const std::size_t nlen = std::strlen(needle);
+    if (haystack.size() < nlen)
+        return false;
+    for (std::size_t i = 0; i + nlen <= haystack.size(); ++i)
+    {
+        bool match = true;
+        for (std::size_t j = 0; j < nlen; ++j)
+        {
+            const unsigned char a = static_cast<unsigned char>(haystack[i + j]);
+            const unsigned char b = static_cast<unsigned char>(needle[j]);
+            const unsigned char la =
+                (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a + 32) : a;
+            const unsigned char lb =
+                (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b + 32) : b;
+            if (la != lb)
+            {
+                match = false;
+                break;
+            }
+        }
+        if (match)
+            return true;
+    }
+    return false;
+}
+
+constexpr float kGamesLeftW = 1136.0f;
+constexpr float kQuickPanelX = kMargin + kGamesLeftW + 44.0f;
+constexpr float kQuickPanelW = kRight - kQuickPanelX;
+
 enum FormId
 {
     kResolution = 1,
@@ -439,44 +473,45 @@ void View::build()
     searching_.set_bounds({kMargin, 992.0f, 34.0f, 34.0f});
 
     // ---- Games ----
-    apps_.style.columns = kColumns;
-    apps_.style.gap_x = 26.0f;
-    apps_.style.gap_y = 30.0f;
+    apps_.style.columns = 4;
+    apps_.style.gap_x = 22.0f;
+    apps_.style.gap_y = 26.0f;
     apps_.style.card.art_aspect = 2.0f / 3.0f;
     apps_.style.card.text = ui::CardText::below;
-    apps_.style.card.title_size = 23.0f;
+    apps_.style.card.title_size = 24.0f;
     apps_.style.card.subtitle_size = 0.0f;
     apps_.style.card.glow = true;
-    apps_.style.card.badge_size = 15.0f;
+    apps_.style.card.badge_size = 16.0f;
     apps_.style.exits.up = true;
+    apps_.style.exits.right = true;
     apps_.style.scroll_thumb = false;
-    apps_.set_bounds({kMargin - 14.0f, 528.0f, kRight - kMargin + 28.0f, 426.0f});
+    apps_.set_bounds({kMargin - 14.0f, 392.0f, kGamesLeftW + 28.0f, 558.0f});
     apps_.art = [this](ui::Canvas &canvas, const Rect &art, float radius, const ui::CardItem &item,
                        float) { draw_app_art(canvas, art, radius, item); };
 
     start_.style.role = ui::ButtonRole::primary;
     start_.glyph = ui::Button::cross;
-    start_.style.size = ui::ButtonSize::large;
-    start_.set_bounds({kMargin, 374.0f, 330.0f, 72.0f});
+    start_.style.size = ui::ButtonSize::medium;
+    start_.set_bounds({kMargin, 304.0f, 290.0f, 60.0f});
     stop_.label = i18n::tr("Stop app");
     stop_.glyph = ui::Button::square;
     stop_.style.role = ui::ButtonRole::secondary;
-    stop_.style.size = ui::ButtonSize::large;
-    stop_.set_bounds({kMargin + 350.0f, 374.0f, 250.0f, 72.0f});
+    stop_.style.size = ui::ButtonSize::medium;
+    stop_.set_bounds({kMargin + 310.0f, 304.0f, 230.0f, 60.0f});
     net_test_btn_.label = i18n::tr("Test network");
     net_test_btn_.style.role = ui::ButtonRole::secondary;
-    net_test_btn_.style.size = ui::ButtonSize::large;
-    net_test_btn_.set_bounds({kMargin + 620.0f, 374.0f, 240.0f, 72.0f});
+    net_test_btn_.style.size = ui::ButtonSize::medium;
+    net_test_btn_.set_bounds({kQuickPanelX, 756.0f, kQuickPanelW, 148.0f});
     shelf_.title = i18n::tr("Apps on this PC");
     shelf_.style.rule = ui::SectionRule::trailing;
     shelf_.style.count_max = INT_MAX;
-    shelf_.set_bounds({kMargin, 494.0f, kRight - kMargin, 40.0f});
-    no_apps_.style.max_text_width = 640.0f;
-    no_apps_.style.title_size = 36.0f;
-    no_apps_.style.body_size = 24.0f;
-    no_apps_.set_bounds({460.0f, 300.0f, 1000.0f, 440.0f});
+    shelf_.set_bounds({kMargin, 376.0f, kGamesLeftW, 32.0f});
+    no_apps_.style.max_text_width = 620.0f;
+    no_apps_.style.title_size = 34.0f;
+    no_apps_.style.body_size = 23.0f;
+    no_apps_.set_bounds({kMargin, 276.0f, kGamesLeftW, 650.0f});
     loading_apps_.style.kind = ui::SpinnerKind::arc;
-    loading_apps_.set_bounds({930.0f, 500.0f, 60.0f, 60.0f});
+    loading_apps_.set_bounds({kMargin + kGamesLeftW * 0.5f - 30.0f, 470.0f, 60.0f, 60.0f});
 
     language_.set_label(i18n::tr("Language"));
     std::vector<ui::SelectOption> language_options{{i18n::tr("Automatic (console language)")}};
@@ -819,17 +854,15 @@ void View::layout_actions()
         {host_action_rects_[1], host_action_rects_[2], host_action_rects_[3]});
     remove_.set_bounds(host_action_rects_[4]);
 
-    const auto games =
-        ui::flow_layout({kMargin, 374.0f, kRight - kMargin, 0.0f},
-                        {start_.preferred_width(fonts_), stop_.preferred_width(fonts_),
-                         net_test_btn_.preferred_width(fonts_)},
-                        72.0f, 20.0f);
+    const auto games = ui::flow_layout(
+        {kMargin, 304.0f, kGamesLeftW, 0.0f},
+        {start_.preferred_width(fonts_), stop_.preferred_width(fonts_)}, 60.0f, 18.0f);
     start_.set_bounds(games[0]);
     stop_.set_bounds(games[1]);
-    net_test_btn_.set_bounds(games[2]);
-    const float offset = games.back().y - 374.0f;
-    shelf_.set_bounds({kMargin, 494.0f + offset, kRight - kMargin, 40.0f});
-    apps_.set_bounds({kMargin - 14.0f, 528.0f + offset, kRight - kMargin + 28.0f, 426.0f - offset});
+    net_test_btn_.set_bounds({kQuickPanelX, 756.0f, kQuickPanelW, 148.0f});
+    const float offset = games.back().y - 304.0f;
+    shelf_.set_bounds({kMargin, 376.0f + offset, kGamesLeftW, 32.0f});
+    apps_.set_bounds({kMargin - 14.0f, 392.0f + offset, kGamesLeftW + 28.0f, 558.0f - offset});
 }
 
 Rect View::host_inside() const
@@ -977,13 +1010,32 @@ void View::sync_games()
     }
     const bool had_apps = !apps_.items().empty();
     const int count = static_cast<int>(items.size());
+    if (count <= 2)
+    {
+        apps_.style.columns = 2;
+        apps_.style.gap_x = 32.0f;
+        apps_.style.card.art_aspect = 0.96f;
+    }
+    else if (count == 3)
+    {
+        apps_.style.columns = 3;
+        apps_.style.gap_x = 26.0f;
+        apps_.style.card.art_aspect = 0.78f;
+    }
+    else
+    {
+        apps_.style.columns = 4;
+        apps_.style.gap_x = 22.0f;
+        apps_.style.card.art_aspect = 2.0f / 3.0f;
+    }
+    apps_.set_bounds(apps_.bounds());
     apps_.set_items(std::move(items));
     if (count > 0)
         apps_.set_focus(std::min(static_cast<int>(model_.selected_app()), count - 1), true);
     if (count > 0 && !had_apps)
         apps_.enter();
     shelf_.set_count(count);
-    if (count == 0 && games_zone_ != 0)
+    if (count == 0 && games_zone_ != 0 && games_zone_ != 4)
     {
         games_zone_ = 0;
         start_.set_active(false);
@@ -1397,10 +1449,12 @@ void View::sync_profile(bool snap)
     warning_.set_shown(warn, snap);
 
     static const char *const kShort[] = {"1080p", "1440p", i18n::tr("4K")};
-    char chip[64];
-    std::snprintf(chip, sizeof(chip), "%s  \xC2\xB7  %u FPS%s",
+    const bool vrr = moonlight::presentation_mode() == 2u;
+    char chip[80];
+    std::snprintf(chip, sizeof(chip), "%s  \xC2\xB7  %u FPS%s%s",
                   kShort[std::min(config.stream_resolution, 2u)], config.stream_fps,
-                  config.hdr_enabled ? i18n::tr("  \xC2\xB7  HDR") : "");
+                  config.hdr_enabled ? i18n::tr("  \xC2\xB7  HDR") : "",
+                  vrr ? "  \xC2\xB7  VRR" : "");
     profile_.label = chip;
 }
 
@@ -1413,11 +1467,30 @@ void View::apply_ambient(bool snap)
     const moonlight_backend_snapshot_t &backend = model_.backend();
     if (screen_ == 1 && model_.selected_app() < backend.app_count)
     {
-        if (const Artwork *art = artwork(backend.apps[model_.selected_app()].id))
+        const moonlight_backend_app_t &app = backend.apps[model_.selected_app()];
+        if (const Artwork *art = artwork(app.id))
         {
             targets[1] = gfx::mix(targets[1], art->palette.dark, 0.5f);
             targets[2] = gfx::mix(targets[2], art->palette.mid, 0.6f);
             targets[3] = gfx::mix(targets[3], art->palette.accent, 0.6f);
+        }
+        else
+        {
+            const std::string title = app.name;
+            const bool playnite = contains_ci(title, "playnite");
+            const bool desktop = contains_ci(title, "desktop");
+            const Color dark = playnite  ? Color::rgb(0x2e1065)
+                               : desktop ? Color::rgb(0x18181b)
+                                         : Color::rgb(0x0f1f3d);
+            const Color mid = playnite  ? Color::rgb(0x0e7490)
+                              : desktop ? Color::rgb(0x3f3f46)
+                                        : Color::rgb(0x164e63);
+            const Color accent = playnite  ? Color::rgb(0xc026d3)
+                                 : desktop ? Color::rgb(0x22d3ee)
+                                           : Color::rgb(0x38bdf8);
+            targets[1] = gfx::mix(targets[1], dark, 0.45f);
+            targets[2] = gfx::mix(targets[2], mid, 0.45f);
+            targets[3] = gfx::mix(targets[3], accent, 0.42f);
         }
     }
     for (int i = 0; i < 4; ++i)
@@ -1808,6 +1881,11 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     if (net_test_open_)
     {
         const auto snap = net_test_.snapshot();
+        if (snap.phase == eclipse::NetTestPhase::finished)
+        {
+            const auto rec = eclipse::recommend_from_kbps(snap.best_passed_kbps);
+            last_recommended_mbps_ = rec.bitrate_mbps;
+        }
         const float target = snap.phase == eclipse::NetTestPhase::finished
                                  ? static_cast<float>(snap.best_passed_kbps) / 1000.0f
                                  : snap.live_mbps;
@@ -1816,6 +1894,11 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
         const float force = (target - gauge_mbps_) * stiffness - gauge_vel_ * damping;
         gauge_vel_ += force * dt;
         gauge_mbps_ = std::max(0.0f, gauge_mbps_ + gauge_vel_ * dt);
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+        const float target = (screen_ == 1 && games_zone_ == 4 && quick_focus_ == i) ? 1.0f : 0.0f;
+        quick_card_anim_[i] += (target - quick_card_anim_[i]) * std::min(1.0f, dt * 14.0f);
     }
     update_fade_.target =
         update_ui_ == UpdateUi::working || update_ui_ == UpdateUi::closing ? 1.0f : 0.0f;
@@ -2014,10 +2097,131 @@ void View::set_games_zone(int zone, ui::Feedback &feedback)
     feedback.play(audio::Cue::focus);
 }
 
+bool View::quality_high_load() const
+{
+    const moonlight_config_t &config = model_.config();
+    if (warning_.visible())
+        return true;
+    return config.stream_resolution == MOONLIGHT_STREAM_RESOLUTION_2160P &&
+           config.video_codec != MOONLIGHT_VIDEO_CODEC_PYROWAVE && config.bitrate_mbps > 85u;
+}
+
+void View::activate_quick_card(int index, ui::Feedback &feedback)
+{
+    if (index == 3)
+    {
+        open_net_test(feedback);
+        return;
+    }
+    if (model_.session_only())
+        return;
+    moonlight_config_t &config = model_.settings();
+    if (index == 0)
+    {
+        const auto cur = eclipse::detect_quality_preset(config);
+        const eclipse::QualityPreset next =
+            cur == eclipse::QualityPreset::balanced      ? eclipse::QualityPreset::high
+            : cur == eclipse::QualityPreset::high        ? eclipse::QualityPreset::ultra_4k
+            : cur == eclipse::QualityPreset::ultra_4k    ? eclipse::QualityPreset::competitive
+            : cur == eclipse::QualityPreset::competitive ? eclipse::QualityPreset::economy
+                                                         : eclipse::QualityPreset::balanced;
+        eclipse::apply_quality_preset(next, config);
+        auto prefs = prosperolight::client_preferences();
+        if (prefs.custom_fps)
+        {
+            prefs.custom_fps = false;
+            (void)prosperolight::client_preferences_save(prefs);
+        }
+        model_.SettingsChanged();
+        sync_settings_from_config();
+        sync_profile(false);
+        feedback.play(audio::Cue::saved);
+    }
+    else if (index == 1)
+    {
+        auto prefs = prosperolight::client_preferences();
+        if (!prefs.show_statistics_at_start)
+        {
+            prefs.show_statistics_at_start = true;
+            prefs.overlay_level = 1u;
+        }
+        else if (prefs.overlay_level < 3u)
+        {
+            ++prefs.overlay_level;
+        }
+        else
+        {
+            prefs.show_statistics_at_start = false;
+        }
+        if (!prosperolight::client_preferences_save(prefs))
+            toasts_.push(ui::StatusKind::danger, i18n::tr("Could not save client settings"),
+                         i18n::tr("Try again."));
+        sync_settings_from_config();
+        feedback.play(audio::Cue::toggle);
+    }
+    else if (index == 2)
+    {
+        const auto cur = eclipse::detect_latency_preset(
+            config.vsync_enabled, moonlight::presentation_mode(), moonlight::vrr_profile());
+        const eclipse::LatencyPreset next =
+            cur == eclipse::LatencyPreset::balanced     ? eclipse::LatencyPreset::responsive
+            : cur == eclipse::LatencyPreset::responsive ? eclipse::LatencyPreset::vrr_smooth
+                                                        : eclipse::LatencyPreset::balanced;
+        if (next == eclipse::LatencyPreset::balanced)
+        {
+            config.vsync_enabled = 1u;
+            (void)moonlight::save_presentation_mode(1u);
+        }
+        else if (next == eclipse::LatencyPreset::responsive)
+        {
+            config.vsync_enabled = 0u;
+            (void)moonlight::save_presentation_mode(0u);
+        }
+        else
+        {
+            config.vsync_enabled = 1u;
+            (void)moonlight::save_presentation_mode(2u);
+            (void)moonlight::save_vrr_profile(2u);
+        }
+        model_.SettingsChanged();
+        sync_settings_from_config();
+        sync_profile(false);
+        feedback.play(audio::Cue::toggle);
+    }
+}
+
 void View::update_games(const InputFrame &input, ui::Feedback &feedback)
 {
+    if (games_zone_ == 4)
+    {
+        if (input.nav == Direction::up && quick_focus_ > 0)
+        {
+            --quick_focus_;
+            feedback.play(audio::Cue::focus);
+        }
+        else if (input.nav == Direction::down && quick_focus_ < 3)
+        {
+            ++quick_focus_;
+            feedback.play(audio::Cue::focus);
+        }
+        else if (input.nav == Direction::left)
+        {
+            set_games_zone(0, feedback);
+        }
+        else if (input.is_pressed(Action::confirm))
+        {
+            activate_quick_card(quick_focus_, feedback);
+        }
+        return;
+    }
     if (apps_.items().empty())
     {
+        if (input.nav == Direction::right)
+        {
+            quick_focus_ = 0;
+            set_games_zone(4, feedback);
+            return;
+        }
         // Nothing to choose: confirm does what the message offers.
         if (input.is_pressed(Action::confirm))
         {
@@ -2026,6 +2230,9 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
                 show(0, &feedback);
             else if (model_.backend_valid() && backend.online && !backend.paired)
                 model_.StartPairing();
+            else if (!backend.online && model_.can_wake_selected() &&
+                     model_.wake_state() == WakeState::none)
+                model_.WakeSelectedHost();
             else
                 model_.Refresh(false);
             feedback.play(audio::Cue::select);
@@ -2052,6 +2259,11 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
         {
             set_games_zone(1, feedback);
         }
+        else if (event == ui::Event::none && apps_.exit() == Direction::right)
+        {
+            quick_focus_ = 0;
+            set_games_zone(4, feedback);
+        }
         return;
     }
     if (input.nav == Direction::down)
@@ -2062,20 +2274,20 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
     {
         if (!stop_.disabled())
             set_games_zone(2, feedback);
-        else if (!net_test_btn_.disabled())
-            set_games_zone(3, feedback);
+        else
+        {
+            quick_focus_ = 0;
+            set_games_zone(4, feedback);
+        }
     }
-    else if (input.nav == Direction::right && games_zone_ == 2 && !net_test_btn_.disabled())
+    else if (input.nav == Direction::right && games_zone_ == 2)
     {
-        set_games_zone(3, feedback);
+        quick_focus_ = 0;
+        set_games_zone(4, feedback);
     }
     else if (input.nav == Direction::left && games_zone_ == 2)
     {
         set_games_zone(1, feedback);
-    }
-    else if (input.nav == Direction::left && games_zone_ == 3)
-    {
-        set_games_zone(stop_.disabled() ? 1 : 2, feedback);
     }
     else if (games_zone_ == 1)
     {
@@ -2089,10 +2301,6 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
             model_.StopApp();
             set_games_zone(1, feedback);
         }
-    }
-    else if (net_test_btn_.handle(input, feedback) == ui::Event::activated)
-    {
-        open_net_test(feedback);
     }
 }
 
@@ -2441,16 +2649,28 @@ void View::draw_footer(ui::Canvas &canvas, ui::Painter &paint) const
     }
     else if (screen_ == 1)
     {
+        const bool selected_running =
+            !apps_.items().empty() && backend.current_app_id != 0 &&
+            model_.selected_app() < backend.app_count &&
+            backend.apps[model_.selected_app()].id == backend.current_app_id;
         hints[count++] = {ui::Button::dpad, i18n::tr("Choose")};
-        if (!apps_.items().empty())
-            hints[count++] = {ui::Button::cross, i18n::tr("Start")};
+        if (games_zone_ == 4)
+            hints[count++] = {ui::Button::cross,
+                              quick_focus_ == 3 ? i18n::tr("Test network") : i18n::tr("Select")};
+        else if (!apps_.items().empty())
+            hints[count++] = {ui::Button::cross,
+                              selected_running ? i18n::tr("Resume stream") : i18n::tr("Start")};
         else
-            hints[count++] = {ui::Button::cross, !host ? i18n::tr("PCs")
-                                                 : backend.online && !backend.paired
-                                                     ? i18n::tr("Pair")
-                                                     : i18n::tr("Try again")};
+            hints[count++] = {ui::Button::cross,
+                              !host                                    ? i18n::tr("PCs")
+                              : backend.online && !backend.paired      ? i18n::tr("Pair")
+                              : model_.wake_state() != WakeState::none ? i18n::tr("Checking")
+                              : !backend.online && model_.can_wake_selected()
+                                  ? i18n::tr("Wake PC")
+                                  : i18n::tr("Try again")};
         if (backend.current_app_id)
             hints[count++] = {ui::Button::square, i18n::tr("Stop app")};
+        hints[count++] = {ui::Button::options, i18n::tr("Settings")};
         hints[count++] = {ui::Button::circle, i18n::tr("PCs")};
     }
     else if (screen_ == 2)
@@ -2593,19 +2813,125 @@ void View::draw_app_art(ui::Canvas &canvas, const Rect &art, float radius,
         list.image(item.texture, art, uv, Color::rgb(0xffffff), radius);
         return;
     }
-    // No box art (yet): a screen drawn from shapes in the theme's colours.
+    const bool playnite = contains_ci(item.title, "playnite");
+    const bool desktop = contains_ci(item.title, "desktop");
     const ui::Theme &t = theme_;
-    list.gradient_rect(art, radius, gfx::mix(t.primary, t.page, 0.55f),
-                       gfx::mix(t.primary, t.page, 0.88f));
+    if (playnite)
+    {
+        list.gradient_rect(art, radius, Color::rgb(0x4c1d95), Color::rgb(0x0e7490));
+        const float cx = art.cx();
+        const float cy = art.cy() - 8.0f;
+        const float gw = std::min(art.w * 0.52f, 128.0f);
+        const float gh = gw * 0.54f;
+        const Color pad = Color::rgb(0xf0abfc, 0.94f);
+        list.rounded_rect({cx - gw * 0.5f, cy - gh * 0.5f, gw, gh * 0.72f}, gh * 0.34f, pad);
+        list.rounded_rect({cx - gw * 0.5f, cy - gh * 0.08f, gw * 0.30f, gh * 0.58f}, gh * 0.14f,
+                          pad);
+        list.rounded_rect({cx + gw * 0.20f, cy - gh * 0.08f, gw * 0.30f, gh * 0.58f}, gh * 0.14f,
+                          pad);
+        const Color dark = Color::rgb(0x311068);
+        list.line(cx - gw * 0.24f, cy - gh * 0.14f, cx - gw * 0.12f, cy - gh * 0.14f, 4.0f, dark);
+        list.line(cx - gw * 0.18f, cy - gh * 0.20f, cx - gw * 0.18f, cy - gh * 0.08f, 4.0f, dark);
+        list.circle(cx + gw * 0.19f, cy - gh * 0.18f, 3.6f, dark);
+        list.circle(cx + gw * 0.25f, cy - gh * 0.10f, 3.6f, dark);
+        return;
+    }
+    if (desktop)
+        list.gradient_rect(art, radius, Color::rgb(0x27272a), Color::rgb(0x52525b));
+    else
+        list.gradient_rect(art, radius, gfx::mix(t.primary, t.page, 0.55f),
+                           gfx::mix(t.primary, t.page, 0.88f));
     const float cx = art.cx();
     const float cy = art.cy() - 10.0f;
-    const float w = art.w * 0.52f;
+    const float w = std::min(art.w * 0.50f, 130.0f);
     const float h = w * 0.64f;
     const Color ink = Color::rgb(0xffffff, 0.92f);
     list.bordered_rect({cx - w * 0.5f, cy - h * 0.5f, w, h}, 8.0f, ink.with_alpha(0.0f), 5.0f, ink);
     list.line(cx, cy + h * 0.5f, cx, cy + h * 0.5f + 16.0f, 5.0f, ink);
     list.line(cx - w * 0.24f, cy + h * 0.5f + 18.0f, cx + w * 0.24f, cy + h * 0.5f + 18.0f, 5.0f,
               ink);
+}
+
+void View::draw_quick_settings(ui::Canvas &canvas, ui::Painter &paint, bool host_online) const
+{
+    gfx::DrawList &list = canvas.list;
+    const ui::Theme &t = theme_;
+    const moonlight_config_t &config = model_.config();
+    const auto prefs = prosperolight::client_preferences();
+
+    paint.label(ui::upper(i18n::tr("Quick settings")), kQuickPanelX, 248.0f, 20.0f,
+                paint.page_text_muted());
+
+    const auto qpreset = eclipse::detect_quality_preset(config);
+    const bool high_load = quality_high_load();
+    char q_val[128];
+    std::snprintf(q_val, sizeof(q_val), "%s \xC2\xB7 %u FPS \xC2\xB7 %uM \xC2\xB7 %s",
+                  resolution_name(config.stream_resolution), config.stream_fps, config.bitrate_mbps,
+                  codec_name(config));
+
+    const char *o_val = !prefs.show_statistics_at_start ? i18n::tr("Off")
+                        : prefs.overlay_level == 3u     ? i18n::tr("Detailed")
+                        : prefs.overlay_level == 2u     ? i18n::tr("Compact")
+                                                        : i18n::tr("Minimal");
+
+    const auto lpreset = eclipse::detect_latency_preset(
+        config.vsync_enabled, moonlight::presentation_mode(), moonlight::vrr_profile());
+    const char *l_val = i18n::tr(eclipse::latency_preset_label(lpreset));
+
+    char n_val[64];
+    if (last_recommended_mbps_ > 0u)
+        std::snprintf(n_val, sizeof(n_val), "%u Mbps", last_recommended_mbps_);
+    else if (host_online)
+        std::snprintf(n_val, sizeof(n_val), "%u Mbps", config.bitrate_mbps);
+    else
+        std::snprintf(n_val, sizeof(n_val), "%s", i18n::tr("Offline"));
+
+    struct CardSpec
+    {
+        const char *title;
+        const char *value;
+        const char *badge;
+        Color value_color;
+        Color badge_color;
+    };
+    const CardSpec cards[4] = {
+        {i18n::tr("Quality"), q_val,
+         i18n::tr(high_load ? "High load"
+                            : (qpreset != eclipse::QualityPreset::custom ? "PS5 optimal" : "")),
+         high_load ? t.warning : t.primary, high_load ? t.warning : t.success},
+        {i18n::tr("Overlay"), o_val, nullptr,
+         prefs.show_statistics_at_start ? t.primary : t.text_muted, t.text_muted},
+        {i18n::tr("Latency"), l_val, nullptr, t.primary, t.text_muted},
+        {i18n::tr("Test network"), n_val, nullptr, host_online ? t.primary : t.text_muted,
+         t.text_muted},
+    };
+
+    const float start_y = 276.0f;
+    const float card_h = 148.0f;
+    const float gap = 20.0f;
+    for (int i = 0; i < 4; ++i)
+    {
+        const float anim = quick_card_anim_[i];
+        const float expand = 4.0f * anim;
+        const Rect r{kQuickPanelX - expand,
+                     start_y + static_cast<float>(i) * (card_h + gap) - expand * 0.5f,
+                     kQuickPanelW + expand * 2.0f, card_h + expand};
+        if (anim > 0.01f)
+            paint.halo(r, 18.0f, 16.0f * anim, t.primary.with_alpha(0.32f * anim));
+        const Color fill = gfx::mix(Color::rgb(0x131d31, 0.88f), Color::rgb(0x1a2a47, 0.96f), anim);
+        const Color edge = gfx::mix(Color::rgb(0x24344d, 0.85f), t.primary, anim);
+        list.bordered_rect(r, 18.0f, fill, 1.5f + 1.5f * anim, edge);
+
+        const float pad_x = r.x + 24.0f;
+        paint.heading(cards[i].title, pad_x, r.y + 52.0f, 28.0f, t.text);
+        if (cards[i].badge && cards[i].badge[0])
+        {
+            paint.label(cards[i].badge, r.x + r.w - 24.0f, r.y + 50.0f, 18.0f, cards[i].badge_color,
+                        gfx::Align::right);
+        }
+        paint.bounded_body(cards[i].value, pad_x, r.y + 98.0f, 22.0f, cards[i].value_color,
+                           r.w - 48.0f);
+    }
 }
 
 void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
@@ -2625,8 +2951,9 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
         if (waiting)
         {
             loading_apps_.draw(canvas);
-            paint.body(i18n::tr("Asking the PC for its apps"), 960.0f, 610.0f, 26.0f, quiet,
-                       gfx::Align::center);
+            paint.body(i18n::tr("Asking the PC for its apps"), kMargin + kGamesLeftW * 0.5f, 580.0f,
+                       26.0f, quiet, gfx::Align::center);
+            draw_quick_settings(canvas, paint, backend.online && host != nullptr);
             return;
         }
         ui::EmptyState state = no_apps_;
@@ -2638,11 +2965,14 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
         }
         else if (!backend.online)
         {
+            const bool waking = model_.wake_state() != WakeState::none;
             state.title = model_.reconnecting() ? i18n::tr("Reconnecting")
                                                 : i18n::tr("The PC is not answering");
             state.body = i18n::tr("ProsperoLight keeps trying. Check that Sunshine is running "
                                   "on the PC.");
-            state.action = i18n::tr("Try again");
+            state.action = waking                       ? i18n::tr("Checking")
+                           : model_.can_wake_selected() ? i18n::tr("Wake PC")
+                                                        : i18n::tr("Try again");
         }
         else if (!backend.paired)
         {
@@ -2659,43 +2989,46 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
             state.action = i18n::tr("Try again");
         }
         state.draw(canvas);
+        draw_quick_settings(canvas, paint, backend.online && host != nullptr);
         return;
     }
 
     const moonlight_backend_app_t &app =
         backend.apps[std::min(model_.selected_app(), backend.app_count - 1)];
     const bool running = backend.current_app_id == app.id;
-    paint.label(ui::upper(backend.name), kMargin, 186.0f, 20.0f, gfx::mix(t.primary, ink, 0.25f));
-    const auto preset = eclipse::detect_quality_preset(config);
-    const char *overlay_name = prosperolight::client_preferences().overlay_level == 3   ? "Detailed"
-                               : prosperolight::client_preferences().overlay_level == 2 ? "Compact"
-                                                                                        : "Minimal";
-    const std::string tag = std::string("ECLIPSE  \xC2\xB7  ") +
-                            i18n::tr(eclipse::quality_preset_label(preset)) + "  \xC2\xB7  " +
-                            i18n::tr(overlay_name);
-    paint.label(tag, kRight, 186.0f, 19.0f, t.primary, gfx::Align::right);
-    paint.bounded_heading(app.name, kMargin - 3.0f, 268.0f, 76.0f, ink, 1180.0f);
+    const float pc_w = paint.label(ui::upper(backend.name), kMargin, 184.0f, 20.0f,
+                                   gfx::mix(t.primary, ink, 0.25f));
     const bool offline = !backend.online;
     const Color state = offline ? t.text_muted : running ? t.success : quiet;
-    list.circle(kMargin + 8.0f, 316.0f, 7.0f, state);
-    const float word =
-        paint.label(offline   ? (model_.reconnecting() ? i18n::tr("Reconnecting")
-                                                       : i18n::tr("The PC is not answering"))
-                    : running ? i18n::tr("Running")
-                              : i18n::tr("Ready to start"),
-                    kMargin + 26.0f, 325.0f, 24.0f, running && !offline ? t.success : ink);
+    list.circle(kMargin + pc_w + 26.0f, 177.0f, 6.0f, state);
+    paint.label(offline   ? (model_.reconnecting() ? i18n::tr("Reconnecting")
+                                                   : i18n::tr("The PC is not answering"))
+                : running ? i18n::tr("Running")
+                          : i18n::tr("Ready to start"),
+                kMargin + pc_w + 42.0f, 184.0f, 19.0f, running && !offline ? t.success : quiet);
+
+    const float title_w = paint.bounded_heading(app.name, kMargin - 3.0f, 242.0f, 54.0f, ink,
+                                                running ? 840.0f : kGamesLeftW);
+    if (running)
+    {
+        const float pill_x = kMargin + std::min(title_w, 840.0f) + 22.0f;
+        const char *run_txt = i18n::tr("Running");
+        const float pill_w = paint.label_width(run_txt, 17.0f) + 28.0f;
+        list.bordered_rect({pill_x, 206.0f, pill_w, 34.0f}, 17.0f, t.success.with_alpha(0.18f),
+                           1.5f, t.success.with_alpha(0.75f));
+        paint.label(run_txt, pill_x + pill_w * 0.5f, 229.0f, 17.0f, t.success, gfx::Align::center);
+    }
+
     char text[512];
     std::snprintf(text, sizeof(text),
                   i18n::tr("%s   \xC2\xB7   %u FPS   \xC2\xB7   %s   \xC2\xB7   %u Mbps"),
                   resolution_name(config.stream_resolution), config.stream_fps, codec_name(config),
                   config.bitrate_mbps);
-    paint.body(text, kMargin + 26.0f + word + 30.0f, 325.0f, 24.0f, quiet);
+    paint.bounded_body(text, kMargin, 282.0f, 21.0f, quiet, kGamesLeftW);
     start_.draw(canvas);
     stop_.draw(canvas);
-    net_test_btn_.draw(canvas);
-
-    shelf_.draw(canvas);
     apps_.draw(canvas);
+    draw_quick_settings(canvas, paint, backend.online && host != nullptr);
 }
 
 void View::draw_settings(ui::Canvas &canvas, ui::Painter &paint) const
@@ -3200,6 +3533,7 @@ void View::apply_net_test_recommendation(ui::Feedback &feedback)
     if (snap.phase != eclipse::NetTestPhase::finished)
         return;
     const auto rec = eclipse::recommend_from_kbps(snap.best_passed_kbps);
+    last_recommended_mbps_ = rec.bitrate_mbps;
     moonlight_config_t &config = model_.settings();
     config.stream_resolution = rec.resolution;
     config.stream_fps = rec.fps;

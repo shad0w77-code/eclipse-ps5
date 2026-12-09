@@ -396,5 +396,11 @@
   "Your network can handle more": "Sua rede aguenta mais",
   "Your network is near its limit": "Sua rede está no limite",
   "Last session ran cleanly (%u.%02u%% loss).\n\nRecommendation: increase bitrate from %u to %u Mbps.": "Última sessão limpa (%u.%02u%% de perda).\n\nSugestão: aumentar bitrate de %u para %u Mbps.",
-  "Last session had %u.%02u%% packet loss (%u stutters/min).\n\nRecommendation: lower bitrate from %u to %u Mbps.": "Última sessão teve %u.%02u%% de perda (%u engasgos/min).\n\nSugestão: reduzir bitrate de %u para %u Mbps."
+  "Last session had %u.%02u%% packet loss (%u stutters/min).\n\nRecommendation: lower bitrate from %u to %u Mbps.": "Última sessão teve %u.%02u%% de perda (%u engasgos/min).\n\nSugestão: reduzir bitrate de %u para %u Mbps.",
+  "Quick settings": "Quick settings",
+  "Quality": "Quality",
+  "Overlay": "Overlay",
+  "Latency": "Latency",
+  "PS5 optimal": "PS5 optimal",
+  "High load": "High load"
 }

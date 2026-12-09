@@ -224,6 +224,10 @@ class View
                         float focus) const;
     void draw_host_state(hui::ui::Canvas &canvas, const hui::gfx::Rect &row, int index) const;
     void draw_games(hui::ui::Canvas &canvas, hui::ui::Painter &paint) const;
+    void draw_quick_settings(hui::ui::Canvas &canvas, hui::ui::Painter &paint,
+                             bool host_online) const;
+    void activate_quick_card(int index, hui::ui::Feedback &feedback);
+    bool quality_high_load() const;
     void draw_app_art(hui::ui::Canvas &canvas, const hui::gfx::Rect &art, float radius,
                       const hui::ui::CardItem &item) const;
     void draw_settings(hui::ui::Canvas &canvas, hui::ui::Painter &paint) const;
@@ -354,6 +358,9 @@ class View
     float gauge_mbps_ = 0.0f;
     float gauge_vel_ = 0.0f;
     int net_test_focus_ = 0;
+    int quick_focus_ = 0;
+    std::uint32_t last_recommended_mbps_ = 0u;
+    float quick_card_anim_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     bool advisor_checked_ = false;
     eclipse::BitrateAdvice pending_advice_{};
     hui::ui::Dialog advisor_dialog_;
