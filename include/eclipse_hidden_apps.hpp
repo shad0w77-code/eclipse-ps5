@@ -1,5 +1,6 @@
 /*
- * Eclipse - Persistent per-host hidden app list.
+ * ps5-native-app-boilerplate - Eclipse persistent per-host hidden app list.
+ * Copyright (C) 2026 BlackBearReloaded
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #pragma once
