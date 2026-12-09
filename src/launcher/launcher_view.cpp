@@ -1022,10 +1022,16 @@ void View::sync_games()
         apps_.style.gap_x = 26.0f;
         apps_.style.card.art_aspect = 0.78f;
     }
-    else
+    else if (count <= 16)
     {
         apps_.style.columns = 4;
         apps_.style.gap_x = 22.0f;
+        apps_.style.card.art_aspect = 2.0f / 3.0f;
+    }
+    else
+    {
+        apps_.style.columns = kColumns;
+        apps_.style.gap_x = 18.0f;
         apps_.style.card.art_aspect = 2.0f / 3.0f;
     }
     apps_.set_bounds(apps_.bounds());
