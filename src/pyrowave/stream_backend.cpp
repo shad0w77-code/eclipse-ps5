@@ -38,6 +38,8 @@ namespace prosperolight::pyrowave
 namespace
 {
 unsigned selected_pacing = 0, selected_vrr_profile = 1;
+std::atomic<uint32_t> target_bitrate_kbps{0};
+std::atomic<uint64_t> advisor_bytes{0}, advisor_drops{0}, advisor_observed{0};
 struct Frame
 {
     std::vector<uint8_t> bytes;
@@ -689,8 +691,7 @@ void *worker(void *)
             repeat_retry.succeeded();
             ++unique_presented;
             const uint64_t actual_submit = wait.submit_us ? wait.submit_us : finished;
-            stream_overlay::graph.record(native_agc_hud_enabled() != 0 && s.backend->hud_visible(),
-                                         actual_submit);
+            stream_overlay::graph.record(true, actual_submit, uint32_t(s.fps));
             vrr_repeats.presented(actual_submit);
             // Consume previous completion before replacing its unique-frame evidence.
             observe_feedback(ps5_presentation_stats());
@@ -819,6 +820,15 @@ void *worker(void *)
                 hud.rejected_frames = unsigned(s.rejected.load());
                 hud.network_drop_percent_x100 =
                     unsigned(s.rejected.load() * 10000 / std::max<uint64_t>(1, s.incoming.load()));
+                hud.bitrate_kbps = uint32_t((s.bytes.load() - bytes) * 8.0 / seconds / 1000.0);
+                hud.target_bitrate_kbps = target_bitrate_kbps.load(std::memory_order_relaxed);
+                hud.target_fps = uint32_t(s.fps);
+                advisor_bytes.store(s.bytes.load(std::memory_order_relaxed),
+                                    std::memory_order_relaxed);
+                advisor_drops.store(s.rejected.load(std::memory_order_relaxed),
+                                    std::memory_order_relaxed);
+                advisor_observed.store(s.incoming.load(std::memory_order_relaxed),
+                                       std::memory_order_relaxed);
                 hud.rtt_valid = LiGetEstimatedRttInfo(&hud.rtt_ms, &hud.rtt_variance_ms);
                 hud.vsync_enabled = selected_vsync || mode == 2;
                 hud.pacing_mode = mode;
@@ -1018,6 +1028,9 @@ void prepare_callbacks(void (*on_error)(int), bool vsync, bool tv_safe, unsigned
                        unsigned vrr_profile)
 {
     record_error("");
+    advisor_bytes.store(0, std::memory_order_relaxed);
+    advisor_drops.store(0, std::memory_order_relaxed);
+    advisor_observed.store(0, std::memory_order_relaxed);
     selected_pacing = pacing;
     selected_vrr_profile = vrr_profile;
     selected_vsync = vsync;
@@ -1058,6 +1071,19 @@ void set_hdr_mode(bool enabled, const SS_HDR_METADATA *metadata)
         log_line("PyroWave HDR metadata: max_nits=%u min_1e4_nits=%u CLL=%u FALL=%u",
                  metadata->maxDisplayLuminance, metadata->minDisplayLuminance,
                  metadata->maxContentLightLevel, metadata->maxFrameAverageLightLevel);
+}
+void set_target_bitrate(uint32_t kbps)
+{
+    target_bitrate_kbps.store(kbps, std::memory_order_relaxed);
+}
+void read_stream_counters(uint64_t *bytes, uint64_t *drops, uint64_t *observed)
+{
+    if (bytes)
+        *bytes = advisor_bytes.load(std::memory_order_relaxed);
+    if (drops)
+        *drops = advisor_drops.load(std::memory_order_relaxed);
+    if (observed)
+        *observed = advisor_observed.load(std::memory_order_relaxed);
 }
 DECODER_RENDERER_CALLBACKS *callbacks()
 {

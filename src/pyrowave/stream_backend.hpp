@@ -10,6 +10,8 @@ void prepare_callbacks(void (*on_error)(int), bool vsync, bool tv_safe, unsigned
 // The size of the picture sent to the TV for the next stream (default 4K).
 void set_output_size(unsigned width, unsigned height);
 void set_hdr_mode(bool enabled, const SS_HDR_METADATA *metadata);
+void set_target_bitrate(uint32_t kbps);
+void read_stream_counters(uint64_t *bytes, uint64_t *drops, uint64_t *observed);
 DECODER_RENDERER_CALLBACKS *callbacks();
 uint64_t presented();
 uint64_t completed_unique();

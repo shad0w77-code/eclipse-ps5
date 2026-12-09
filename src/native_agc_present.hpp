@@ -58,6 +58,9 @@ typedef struct native_agc_metrics
     uint64_t gpu_render_average_us;
     uint64_t lost_packets;
     uint32_t partial_frames, rejected_frames;
+    uint32_t bitrate_kbps;
+    uint32_t target_bitrate_kbps;
+    uint32_t target_fps;
 } native_agc_metrics_t;
 
 int native_agc_present_nv12(const void *source, size_t source_bytes, uint32_t pitch,
@@ -85,6 +88,8 @@ int native_agc_finish_frame(void);
 void native_agc_output_status(uint32_t *width, uint32_t *height, uint32_t *refresh_x100);
 void native_agc_set_hud_enabled(int enabled);
 int native_agc_hud_enabled(void);
+void native_agc_set_hud_level(int level);
+int native_agc_hud_level(void);
 void native_agc_set_keyboard_state(int enabled, uint32_t selected, int shifted);
 void native_agc_set_tv_safe_area(int enabled);
 /* 1920x1080, 2560x1440 or 3840x2160 for the next presenter; 0, 0 derives the size from the

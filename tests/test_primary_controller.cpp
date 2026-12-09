@@ -51,6 +51,14 @@ void native_agc_set_hud_enabled(int enabled)
 {
     hud_enabled = enabled;
 }
+int native_agc_hud_level()
+{
+    return hud_enabled;
+}
+void native_agc_set_hud_level(int level)
+{
+    hud_enabled = level;
+}
 void native_agc_set_keyboard_state(int, uint32_t, int)
 {
 }

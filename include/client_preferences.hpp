@@ -20,6 +20,8 @@ struct ClientPreferences
     // Reserve at least four decoder pictures, as 01.000.090 did, instead of the stream's
     // minimum plus one.
     bool decoder_four_pictures = false;
+    // Eclipse HUD overlay level: 1 = Minimal, 2 = Compact, 3 = Detailed.
+    std::uint8_t overlay_level = 1;
 };
 inline ClientPreferences &client_preferences()
 {
@@ -32,11 +34,15 @@ inline ClientPreferences &client_preferences()
             if (std::fread(b, 1, 7, f) == 7 && b[0] == 'P' && b[1] == 'L' && b[2] == 'C' &&
                 b[3] == 1 && b[4] <= 1 && b[5] <= 1 && b[6] <= 1)
             {
-                // Optional trailing bytes are absent in older preferences (all off).
+                // Optional trailing bytes are absent in older preferences (defaults apply).
                 const bool statistics = std::fgetc(f) == 1;
                 const bool level = std::fgetc(f) == 1;
                 const bool pictures = std::fgetc(f) == 1;
-                p = {b[4] != 0, b[5] != 0, b[6] != 0, statistics, level, pictures};
+                const int raw_overlay = std::fgetc(f);
+                const std::uint8_t overlay = (raw_overlay >= 1 && raw_overlay <= 3)
+                                                 ? static_cast<std::uint8_t>(raw_overlay)
+                                                 : 1u;
+                p = {b[4] != 0, b[5] != 0, b[6] != 0, statistics, level, pictures, overlay};
             }
             std::fclose(f);
         }
@@ -46,6 +52,8 @@ inline ClientPreferences &client_preferences()
 }
 inline bool client_preferences_save(ClientPreferences p)
 {
+    if (p.overlay_level < 1u || p.overlay_level > 3u)
+        p.overlay_level = 1u;
     const auto path = storage::setting_file("prosperolight-client.bin"), tmp = path + ".tmp";
     FILE *f = std::fopen(tmp.c_str(), "wb");
     if (!f)
@@ -59,7 +67,8 @@ inline bool client_preferences_save(ClientPreferences p)
                                static_cast<unsigned char>(p.mute_host),
                                static_cast<unsigned char>(p.show_statistics_at_start),
                                static_cast<unsigned char>(p.decoder_level_for_fps),
-                               static_cast<unsigned char>(p.decoder_four_pictures)};
+                               static_cast<unsigned char>(p.decoder_four_pictures),
+                               static_cast<unsigned char>(p.overlay_level)};
     const bool ok = std::fwrite(b, 1, sizeof(b), f) == sizeof(b);
     const int closed = std::fclose(f);
     if (!ok || closed || std::rename(tmp.c_str(), path.c_str()))

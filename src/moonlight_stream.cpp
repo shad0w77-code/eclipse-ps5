@@ -7,6 +7,7 @@
 /* Native game Moonlight/Sunshine Videodec2 zero-copy stream. */
 
 #include "client_preferences.hpp"
+#include "eclipse_bitrate_advisor.hpp"
 #include "scanout_trace.hpp"
 #include "pacing_decision_trace.hpp"
 #include "host_preferences.hpp"
@@ -55,6 +56,7 @@
 #include "../platform/ps5/ps5_thread_placement.h"
 #include "lan_http_report.hpp"
 #include "native_agc_present.hpp"
+#include "stream_overlay.hpp"
 #include "gamestream/certgen.h"
 #include "gamestream/client.h"
 #include "gamestream/gs_errors.h"
@@ -666,6 +668,13 @@ typedef struct native_renderer_state
     uint32_t pipeline_faults; // errors at depth above one since the last clean run
     uint32_t clean_outputs;
     size_t stream_bytes;
+    uint32_t target_bitrate_kbps;
+    uint32_t hud_bitrate_kbps;
+    uint64_t hud_bitrate_window_us;
+    size_t hud_bitrate_window_bytes;
+    std::atomic<uint64_t> advisor_bytes;
+    std::atomic<uint64_t> advisor_drops;
+    std::atomic<uint64_t> advisor_observed;
     uint32_t access_units;
     uint32_t fragments;
     uint32_t decode_calls;
@@ -1848,14 +1857,34 @@ static void abandon_decoder_pictures(native_renderer_state_t *state)
     state->submission_head = state->submission_count = 0;
 }
 
-static void snapshot_hud_metrics(const native_renderer_state_t *state, int pending,
+static void snapshot_hud_metrics(native_renderer_state_t *state, int pending,
                                  native_agc_metrics_t *hud)
 {
     const uint64_t observed =
         (uint64_t)state->access_units + state->drops.network + state->drops.decoder;
+    const uint64_t now = monotonic_us();
+    if (state->hud_bitrate_window_us == 0)
+    {
+        state->hud_bitrate_window_us = now;
+        state->hud_bitrate_window_bytes = state->stream_bytes;
+    }
+    else if (now - state->hud_bitrate_window_us >= UINT64_C(1000000))
+    {
+        const uint64_t elapsed = now - state->hud_bitrate_window_us;
+        const size_t delta_bytes = state->stream_bytes - state->hud_bitrate_window_bytes;
+        state->hud_bitrate_kbps = static_cast<uint32_t>((delta_bytes * UINT64_C(8000)) / elapsed);
+        state->hud_bitrate_window_us = now;
+        state->hud_bitrate_window_bytes = state->stream_bytes;
+    }
+    state->advisor_bytes.store(state->stream_bytes, std::memory_order_relaxed);
+    state->advisor_drops.store(state->drops.network, std::memory_order_relaxed);
+    state->advisor_observed.store(observed, std::memory_order_relaxed);
 
     *hud = {};
     hud->video_codec = state->mode->codec_preference;
+    hud->target_bitrate_kbps = state->target_bitrate_kbps;
+    hud->bitrate_kbps = state->hud_bitrate_kbps;
+    hud->target_fps = state->stream_fps;
     hud->incoming_fps_x100 = state->arrival.fps_x100;
     hud->decoded_fps_x100 = state->decoded_rate.fps_x100;
     hud->network_drop_percent_x100 =
@@ -4721,7 +4750,7 @@ static void ps5_controller_poll(ps5_controller_state_t *state)
         }
         if (moonlight_stream_hud_toggle_requested(raw_buttons) &&
             !moonlight_stream_hud_toggle_requested(state->last_raw_buttons))
-            native_agc_set_hud_enabled(!native_agc_hud_enabled());
+            native_agc_set_hud_level((native_agc_hud_level() + 1) % 4);
         if (moonlight_stream_hud_toggle_requested(raw_buttons))
             sample->buttons &= ~hud_chord;
         if (keyboard_toggle)
@@ -5101,7 +5130,9 @@ static int prepare_native_session(client_identity_t *identity, gs_server_t *serv
 
 static void apply_stream_statistics_preference()
 {
-    native_agc_set_hud_enabled(prosperolight::client_preferences().show_statistics_at_start);
+    const auto &preferences = prosperolight::client_preferences();
+    native_agc_set_hud_level(
+        preferences.show_statistics_at_start ? static_cast<int>(preferences.overlay_level) : 0);
 }
 
 int moonlight_stream_run(const moonlight_stream_options_t *options,
@@ -5114,7 +5145,7 @@ int moonlight_stream_run(const moonlight_stream_options_t *options,
             *metrics = {};
             metrics->result = -5;
             snprintf(metrics->error, sizeof(metrics->error),
-                     "GPU presentation timed out. Restart ProsperoLight before streaming again.");
+                     "GPU presentation timed out. Restart Eclipse before streaming again.");
         }
         return -5;
     }
@@ -5349,6 +5380,10 @@ int moonlight_stream_run(const moonlight_stream_options_t *options,
     if (use_pyrowave)
     {
         renderer.stream_fps = stream_fps;
+        renderer.target_bitrate_kbps = bitrate_kbps;
+#if PROSPEROLIGHT_PYROWAVE
+        prosperolight::pyrowave::set_target_bitrate(bitrate_kbps);
+#endif
         renderer.process_cpu_mask = moonlight::kTitleCpuMask;
         renderer.layout = moonlight::plan_thread_layout(renderer.process_cpu_mask, 0);
         stop_connection_loading();
@@ -5361,7 +5396,7 @@ int moonlight_stream_run(const moonlight_stream_options_t *options,
     if (result != 0)
     {
         snprintf(stream_error, sizeof(stream_error),
-                 "Local video decoder module failed to load (0x%08x). Restart ProsperoLight.",
+                 "Local video decoder module failed to load (0x%08x). Restart Eclipse.",
                  (uint32_t)result);
         goto done;
     }
@@ -5423,6 +5458,7 @@ int moonlight_stream_run(const moonlight_stream_options_t *options,
         renderer.process_cpu_mask, renderer.requested_cpu_mask | moonlight::kClassicDecoderCpuMask);
     renderer.mode = mode;
     renderer.stream_fps = stream_fps;
+    renderer.target_bitrate_kbps = bitrate_kbps;
     renderer.input_size = INPUT_SLOT_BYTES;
     renderer.direct_limit = direct_memory_limit;
     renderer.stream_aware = true;
@@ -5634,6 +5670,16 @@ configure_stream:
     if (options && options->synthetic_motion)
         synthetic_motion_next_us = monotonic_us();
 
+    eclipse::BitrateAdvisor advisor;
+    advisor.reset(bitrate_kbps / 1000u, options ? options->video_codec : 0u,
+                  options ? options->stream_resolution : 0u, stream_fps);
+    uint64_t advisor_last_us = monotonic_us();
+    uint64_t advisor_prev_bytes = 0;
+    uint64_t advisor_prev_drops = 0;
+    uint64_t advisor_prev_obs = 0;
+    uint32_t advisor_prev_stutters =
+        stream_overlay::graph.total_stutters.load(std::memory_order_relaxed);
+
     while (!connection_terminated && !controller.requested_stop)
     {
 #if PROSPEROLIGHT_STREAM_SELF_TEST_FPS != 0
@@ -5672,14 +5718,14 @@ configure_stream:
             if (pads_changed & (1u << pad))
             {
                 snprintf(notification.message, sizeof(notification.message),
-                         "ProsperoLight: Controller %u %s.", pad + 1u,
+                         "Eclipse: Controller %u %s.", pad + 1u,
                          (pads_before & (1u << pad)) ? "disconnected" : "connected");
                 (void)sceKernelSendNotificationRequest(0, &notification, sizeof(notification), 0);
                 (void)lan_http_report_text(notification.message);
             }
         const unsigned pad_actions = prosperolight::dualsense::TakeLocalActions();
         if (pad_actions & prosperolight::dualsense::ToggleStatistics)
-            native_agc_set_hud_enabled(!native_agc_hud_enabled());
+            native_agc_set_hud_level((native_agc_hud_level() + 1) % 4);
         if (pad_actions & prosperolight::dualsense::StopStream)
             controller.requested_stop = 1;
         if (physical_input_ready)
@@ -5694,6 +5740,48 @@ configure_stream:
             first_frame_timed_out = 1;
             gs_error = "Sunshine connected, but no video frame arrived";
             break;
+        }
+        if (input_poll_us - advisor_last_us >= UINT64_C(1000000))
+        {
+            const uint64_t dt_us = input_poll_us - advisor_last_us;
+            uint64_t cur_bytes = 0;
+            uint64_t cur_drops = 0;
+            uint64_t cur_obs = 0;
+            if (use_pyrowave)
+            {
+#if PROSPEROLIGHT_PYROWAVE
+                prosperolight::pyrowave::read_stream_counters(&cur_bytes, &cur_drops, &cur_obs);
+#endif
+            }
+            else
+            {
+                cur_bytes = renderer.advisor_bytes.load(std::memory_order_relaxed);
+                cur_drops = renderer.advisor_drops.load(std::memory_order_relaxed);
+                cur_obs = renderer.advisor_observed.load(std::memory_order_relaxed);
+            }
+            const uint32_t cur_stutters =
+                stream_overlay::graph.total_stutters.load(std::memory_order_relaxed);
+            if (cur_obs > advisor_prev_obs && dt_us > 0u)
+            {
+                const uint64_t d_bytes =
+                    cur_bytes >= advisor_prev_bytes ? cur_bytes - advisor_prev_bytes : 0u;
+                const uint64_t d_drops =
+                    cur_drops >= advisor_prev_drops ? cur_drops - advisor_prev_drops : 0u;
+                const uint64_t d_obs = cur_obs - advisor_prev_obs;
+                const uint32_t d_stutters = cur_stutters >= advisor_prev_stutters
+                                                ? cur_stutters - advisor_prev_stutters
+                                                : 0u;
+                const float actual_mbps =
+                    static_cast<float>(d_bytes) * 8.0f / static_cast<float>(dt_us);
+                const float loss_pct =
+                    static_cast<float>(d_drops) * 100.0f / static_cast<float>(d_obs);
+                advisor.record_second(loss_pct, d_stutters, actual_mbps);
+            }
+            advisor_prev_bytes = cur_bytes;
+            advisor_prev_drops = cur_drops;
+            advisor_prev_obs = cur_obs;
+            advisor_prev_stutters = cur_stutters;
+            advisor_last_us = input_poll_us;
         }
         sceKernelUsleep(moonlight::input_poll_delay(input_poll_us, monotonic_us(), INPUT_POLL_US));
     }
@@ -5712,6 +5800,12 @@ configure_stream:
         ps5_physical_input_stop(&physical_input);
     LiStopConnection();
     connection_active = 0;
+    if (!first_frame_timed_out && (result == 0 || user_stop))
+    {
+        const eclipse::BitrateAdvice advice = advisor.evaluate();
+        if (advice.valid)
+            (void)eclipse::save_bitrate_advice(advice);
+    }
     // Renderer/audio aggregates are single-writer, so snapshot only after join.
     if (result != 0 && !first_frame_timed_out)
     {

@@ -5,6 +5,9 @@
  */
 
 #include "host_session_exit.hpp"
+#include "eclipse_bitrate_advisor.hpp"
+#include "eclipse_net_test.hpp"
+#include "eclipse_presets.hpp"
 #include "connecting_plate.hpp"
 #include "lan_http_report.hpp"
 #include "native_agc_output.hpp"
@@ -2624,4 +2627,82 @@ TEST(HostSessionExit, OnlyExplicitDisconnectHonorsQuitPreference)
     EXPECT_TRUE(should_quit_host(true, HostSessionExit::PlayerDisconnect, true, false));
     EXPECT_TRUE(should_quit_host(true, HostSessionExit::Interrupted, false, true));
     EXPECT_FALSE(should_quit_host(false, HostSessionExit::Interrupted, true, true));
+}
+
+TEST(EclipsePresets, QualityAndLatencyRoundTripCleanly)
+{
+    moonlight_config_t cfg{};
+    moonlight_config_defaults(&cfg);
+
+    eclipse::apply_quality_preset(eclipse::QualityPreset::ultra_4k, cfg);
+    EXPECT_EQ(eclipse::detect_quality_preset(cfg), eclipse::QualityPreset::ultra_4k);
+    EXPECT_EQ(cfg.stream_resolution, MOONLIGHT_STREAM_RESOLUTION_2160P);
+    EXPECT_EQ(cfg.bitrate_mbps, 80u);
+    EXPECT_EQ(cfg.hdr_enabled, 1u);
+
+    eclipse::apply_quality_preset(eclipse::QualityPreset::competitive, cfg);
+    EXPECT_EQ(eclipse::detect_quality_preset(cfg), eclipse::QualityPreset::competitive);
+    EXPECT_EQ(cfg.stream_resolution, MOONLIGHT_STREAM_RESOLUTION_1440P);
+    EXPECT_EQ(cfg.stream_fps, 120u);
+
+    cfg.bitrate_mbps = 42u;
+    EXPECT_EQ(eclipse::detect_quality_preset(cfg), eclipse::QualityPreset::custom);
+
+    EXPECT_EQ(eclipse::detect_latency_preset(1u, 1u, 1u), eclipse::LatencyPreset::balanced);
+    EXPECT_EQ(eclipse::detect_latency_preset(0u, 0u, 1u), eclipse::LatencyPreset::responsive);
+    EXPECT_EQ(eclipse::detect_latency_preset(1u, 2u, 2u), eclipse::LatencyPreset::vrr_smooth);
+    EXPECT_EQ(eclipse::detect_latency_preset(1u, 2u, 0u), eclipse::LatencyPreset::custom);
+}
+
+TEST(EclipseBitrateAdvisor, EvaluatesShortCleanAndLossySessions)
+{
+    eclipse::BitrateAdvisor advisor;
+    advisor.reset(50u, MOONLIGHT_VIDEO_CODEC_HEVC, MOONLIGHT_STREAM_RESOLUTION_1440P, 60u);
+    for (int i = 0; i < 60; ++i)
+        advisor.record_second(0.0f, 0u, 48.0f);
+    EXPECT_FALSE(advisor.evaluate().valid);
+
+    advisor.reset(50u, MOONLIGHT_VIDEO_CODEC_HEVC, MOONLIGHT_STREAM_RESOLUTION_1440P, 60u);
+    for (int i = 0; i < 120; ++i)
+        advisor.record_second(0.05f, 0u, 48.0f);
+    const auto up = advisor.evaluate();
+    EXPECT_TRUE(up.valid);
+    EXPECT_EQ(up.suggested_mbps, 65u);
+
+    advisor.reset(115u, MOONLIGHT_VIDEO_CODEC_HEVC, MOONLIGHT_STREAM_RESOLUTION_2160P, 60u);
+    for (int i = 0; i < 120; ++i)
+        advisor.record_second(0.0f, 0u, 114.0f);
+    EXPECT_FALSE(advisor.evaluate().valid);
+
+    advisor.reset(100u, MOONLIGHT_VIDEO_CODEC_HEVC, MOONLIGHT_STREAM_RESOLUTION_2160P, 60u);
+    for (int i = 0; i < 120; ++i)
+        advisor.record_second(2.5f, 0u, 80.0f);
+    const auto down = advisor.evaluate();
+    EXPECT_TRUE(down.valid);
+    EXPECT_EQ(down.suggested_mbps, 80u);
+}
+
+TEST(EclipseNetTest, ProtocolParsersAndRecommendationsWork)
+{
+    std::uint8_t pkt[16] = {'P', 'C', 'C', 'D', 3, 0, 0, 0, 42, 0, 0, 0, 100, 0, 0, 0};
+    std::uint32_t id = 0, seq = 0, total = 0;
+    EXPECT_TRUE(eclipse::parse_pccd_header(pkt, sizeof(pkt), &id, &seq, &total));
+    EXPECT_EQ(id, 3u);
+    EXPECT_EQ(seq, 42u);
+    EXPECT_EQ(total, 100u);
+
+    const std::uint8_t bad[4] = {'P', 'C', 'C', 'D'};
+    EXPECT_FALSE(eclipse::parse_pccd_header(bad, sizeof(bad), &id, &seq, &total));
+
+    const char done_msg[] = "DONE 7 250";
+    EXPECT_TRUE(eclipse::parse_done_packet(reinterpret_cast<const std::uint8_t *>(done_msg),
+                                           sizeof(done_msg) - 1u, &id, &total));
+    EXPECT_EQ(id, 7u);
+    EXPECT_EQ(total, 250u);
+
+    EXPECT_EQ(eclipse::recommend_from_kbps(150000u).bitrate_mbps, 100u);
+    EXPECT_EQ(eclipse::recommend_from_kbps(80000u).bitrate_mbps, 80u);
+    EXPECT_EQ(eclipse::recommend_from_kbps(50000u).resolution, MOONLIGHT_STREAM_RESOLUTION_1440P);
+    EXPECT_EQ(eclipse::recommend_from_kbps(20000u).bitrate_mbps, 20u);
+    EXPECT_EQ(eclipse::recommend_from_kbps(0u).codec, MOONLIGHT_VIDEO_CODEC_H264);
 }

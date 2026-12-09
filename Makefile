@@ -213,6 +213,8 @@ test-unit: $(HOST_UNIT_TEST) $(HOST_RUNTIME_TEST) $(HOST_ELEVATION_TEST)
 $(HOST_UNIT_TEST): include/host_session_exit.hpp tests/test_prosperolight.cpp include/moonlight_config.hpp \
 		include/moonlight_performance.hpp include/moonlight_tuning.hpp \
 		include/moonlight_pipeline.hpp \
+		include/eclipse_presets.hpp include/eclipse_bitrate_advisor.hpp \
+		include/eclipse_net_test.hpp src/eclipse_net_test.cpp \
 		include/native_agc_output.hpp \
 		include/moonlight_health.hpp \
 		include/moonlight_wol.hpp src/moonlight_wol.cpp \
@@ -235,6 +237,7 @@ $(HOST_UNIT_TEST): include/host_session_exit.hpp tests/test_prosperolight.cpp in
 			-isystem "$$gtest/googletest/include" \
 			tests/test_prosperolight.cpp src/moonlight_config.cpp src/moonlight_discovery.cpp \
 			src/moonlight_wol.cpp src/lan_http_report.cpp src/connecting_plate.cpp \
+			src/eclipse_net_test.cpp \
 			$(@D)/gtest-all.o $(@D)/gtest-main.o \
 			$(HOST_TEST_LDFLAGS) -o $@
 

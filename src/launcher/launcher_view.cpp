@@ -106,7 +106,13 @@ enum FormId
     kDecoderLevel,
     kDecoderPictures,
     kOutput,
+    kEclipsePreset,
+    kEclipseLatency,
+    kEclipseOverlayStyle,
+    kEclipseNetTest,
 };
+
+constexpr hui::gfx::Rect kNetTestPanel{960.0f - 580.0f, 195.0f, 1160.0f, 690.0f};
 
 // The Output resolution rows, in menu order: Automatic, 1080p, 1440p, 4K.
 constexpr std::uint32_t kOutputChoices[] = {
@@ -222,6 +228,11 @@ View::View(Model &model, const ui::Fonts &fonts)
     // With one saved PC the player wants its games, not the list of PCs.
     if (model_.config().host_count == 1)
         show(1, nullptr);
+}
+
+View::~View()
+{
+    net_test_.stop_and_join();
 }
 
 void View::set_players(int count)
@@ -452,6 +463,10 @@ void View::build()
     stop_.style.role = ui::ButtonRole::secondary;
     stop_.style.size = ui::ButtonSize::large;
     stop_.set_bounds({kMargin + 350.0f, 374.0f, 250.0f, 72.0f});
+    net_test_btn_.label = i18n::tr("Test network");
+    net_test_btn_.style.role = ui::ButtonRole::secondary;
+    net_test_btn_.style.size = ui::ButtonSize::large;
+    net_test_btn_.set_bounds({kMargin + 620.0f, 374.0f, 240.0f, 72.0f});
     shelf_.title = i18n::tr("Apps on this PC");
     shelf_.style.rule = ui::SectionRule::trailing;
     shelf_.style.count_max = INT_MAX;
@@ -585,6 +600,27 @@ void View::build()
     form_.add_toggle(kLogging, i18n::tr("Diagnostic logs"), true).description =
         i18n::tr("Bounded logs and output interval traces saved after the stream.");
     form_.add_toggle(kStatisticsAtStart, i18n::tr("Show statistics at stream start"), false);
+    form_.add_header("Eclipse");
+    form_
+        .add_choice(kEclipsePreset, i18n::tr("Quality preset"),
+                    {i18n::tr("Balanced"), i18n::tr("High (1440p)"), i18n::tr("Ultra (4K HDR)"),
+                     i18n::tr("Competitive (120)"), i18n::tr("Economy"), i18n::tr("Custom")},
+                    0)
+        .description = i18n::tr("Sets resolution, FPS, codec and bitrate in one step.");
+    form_
+        .add_choice(kEclipseLatency, i18n::tr("Latency profile"),
+                    {i18n::tr("Balanced"), i18n::tr("Responsive"), i18n::tr("VRR Smooth"),
+                     i18n::tr("Custom")},
+                    0)
+        .description = i18n::tr("Configures V-Sync and frame pacing for your display.");
+    form_
+        .add_choice(kEclipseOverlayStyle, i18n::tr("Overlay style"),
+                    {i18n::tr("Minimal"), i18n::tr("Compact"), i18n::tr("Detailed")}, 0)
+        .description = i18n::tr("Layout shown when toggling statistics during a stream.");
+    form_.add_action(kEclipseNetTest, i18n::tr("Test network")).text = "UDP 48100";
+    form_.row(kEclipseNetTest)->chevron = true;
+    form_.row(kEclipseNetTest)->description =
+        i18n::tr("Measures ping and UDP streaming speed to the selected PC.");
     form_.style.row_height = 66.0f;
     form_.style.header_height = 54.0f;
     form_.style.label_size = 26.0f;
@@ -666,6 +702,7 @@ void View::build()
 
     unpair_dialog_.style.width = 720.0f;
     switch_dialog_.style.width = 800.0f;
+    advisor_dialog_.style.width = 780.0f;
     update_dialog_.style.width = 800.0f;
     update_ring_.style.thickness = 14.0f;
     update_notes_.style.panel = false;
@@ -725,6 +762,7 @@ void View::restyle()
     apps_.style.theme = t;
     start_.style.theme = t;
     stop_.style.theme = t;
+    net_test_btn_.style.theme = t;
     shelf_.style.theme = t;
     no_apps_.style.theme = t;
     loading_apps_.style.theme = t;
@@ -744,6 +782,7 @@ void View::restyle()
     host_prompt_.style.theme = t;
     unpair_dialog_.style.theme = t;
     switch_dialog_.style.theme = t;
+    advisor_dialog_.style.theme = t;
     update_dialog_.style.theme = t;
     update_ring_.style.theme = t;
     update_notes_.style.theme = t;
@@ -780,11 +819,14 @@ void View::layout_actions()
         {host_action_rects_[1], host_action_rects_[2], host_action_rects_[3]});
     remove_.set_bounds(host_action_rects_[4]);
 
-    const auto games = ui::flow_layout(
-        {kMargin, 374.0f, kRight - kMargin, 0.0f},
-        {start_.preferred_width(fonts_), stop_.preferred_width(fonts_)}, 72.0f, 20.0f);
+    const auto games =
+        ui::flow_layout({kMargin, 374.0f, kRight - kMargin, 0.0f},
+                        {start_.preferred_width(fonts_), stop_.preferred_width(fonts_),
+                         net_test_btn_.preferred_width(fonts_)},
+                        72.0f, 20.0f);
     start_.set_bounds(games[0]);
     stop_.set_bounds(games[1]);
+    net_test_btn_.set_bounds(games[2]);
     const float offset = games.back().y - 374.0f;
     shelf_.set_bounds({kMargin, 494.0f + offset, kRight - kMargin, 40.0f});
     apps_.set_bounds({kMargin - 14.0f, 528.0f + offset, kRight - kMargin + 28.0f, 426.0f - offset});
@@ -946,11 +988,13 @@ void View::sync_games()
         games_zone_ = 0;
         start_.set_active(false);
         stop_.set_active(false);
+        net_test_btn_.set_active(false);
     }
     const bool running = model_.selected_app() < backend.app_count &&
                          backend.apps[model_.selected_app()].id == backend.current_app_id;
     start_.label = running ? i18n::tr("Resume stream") : i18n::tr("Start stream");
     stop_.set_disabled(backend.current_app_id == 0 || model_.busy() == Busy::stopping);
+    net_test_btn_.set_disabled(model_.selected_host() == nullptr);
     layout_actions();
 }
 
@@ -1027,6 +1071,14 @@ void View::sync_settings_from_config()
 #if MOONLIGHT_DECODER_CORES_SELECTABLE
     form_.set_stepper(kCores, static_cast<int>(config.decoder_cores));
 #endif
+    form_.set_choice(kEclipsePreset, static_cast<int>(eclipse::detect_quality_preset(config)));
+    form_.set_choice(kEclipseLatency, static_cast<int>(eclipse::detect_latency_preset(
+                                          config.vsync_enabled, moonlight::presentation_mode(),
+                                          moonlight::vrr_profile())));
+    const int overlay_idx =
+        std::clamp(static_cast<int>(prosperolight::client_preferences().overlay_level) - 1, 0, 2);
+    form_.set_choice(kEclipseOverlayStyle, overlay_idx);
+    form_.row(kEclipseNetTest)->disabled = (host == nullptr);
 }
 
 void View::apply_setting(int id)
@@ -1193,6 +1245,56 @@ void View::apply_setting(int id)
         config.decoder_cores = static_cast<std::uint32_t>(form_.stepper_value(kCores));
         break;
 #endif
+    case kEclipsePreset:
+    {
+        const auto preset = static_cast<eclipse::QualityPreset>(
+            std::clamp(form_.choice_index(kEclipsePreset), 0, 5));
+        if (preset == eclipse::QualityPreset::custom)
+            return;
+        eclipse::apply_quality_preset(preset, config);
+        auto preferences = prosperolight::client_preferences();
+        if (preferences.custom_fps)
+        {
+            preferences.custom_fps = false;
+            (void)prosperolight::client_preferences_save(preferences);
+        }
+        break;
+    }
+    case kEclipseLatency:
+    {
+        const auto lat = static_cast<eclipse::LatencyPreset>(
+            std::clamp(form_.choice_index(kEclipseLatency), 0, 3));
+        if (lat == eclipse::LatencyPreset::custom)
+            return;
+        if (lat == eclipse::LatencyPreset::balanced)
+        {
+            config.vsync_enabled = 1u;
+            (void)moonlight::save_presentation_mode(1u);
+        }
+        else if (lat == eclipse::LatencyPreset::responsive)
+        {
+            config.vsync_enabled = 0u;
+            (void)moonlight::save_presentation_mode(0u);
+        }
+        else
+        {
+            config.vsync_enabled = 1u;
+            (void)moonlight::save_presentation_mode(2u);
+            (void)moonlight::save_vrr_profile(2u);
+        }
+        break;
+    }
+    case kEclipseOverlayStyle:
+    {
+        auto preferences = prosperolight::client_preferences();
+        preferences.overlay_level = static_cast<std::uint8_t>(
+            std::clamp(form_.choice_index(kEclipseOverlayStyle), 0, 2) + 1);
+        if (!prosperolight::client_preferences_save(preferences))
+            toasts_.push(ui::StatusKind::danger, i18n::tr("Could not save client settings"),
+                         i18n::tr("Try again."));
+        sync_settings_from_config();
+        return;
+    }
     default:
         return;
     }
@@ -1448,9 +1550,10 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
 
     // A newer release waits for a quiet moment: no other question is open.
     UpdateOffer offered;
-    if (update_ui_ == UpdateUi::hidden && !launching_ && !pairing && age_ > 0.8f &&
-        !host_prompt_.is_open() && !port_prompt_.is_open() && !unpair_dialog_.is_open() &&
-        !switch_dialog_.is_open() && model_.TakeUpdateOffer(&offered))
+    if (update_ui_ == UpdateUi::hidden && !launching_ && !pairing && !net_test_open_ &&
+        !advisor_dialog_.is_open() && age_ > 0.8f && !host_prompt_.is_open() &&
+        !port_prompt_.is_open() && !unpair_dialog_.is_open() && !switch_dialog_.is_open() &&
+        model_.TakeUpdateOffer(&offered))
     {
         update_offer_ = offered;
         // The notes as an article: list items, callouts, headings and text.
@@ -1487,9 +1590,63 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
         open_update_offer(feedback, false);
     }
 
+    if (!advisor_checked_ && !model_.session_only() && update_ui_ == UpdateUi::hidden &&
+        !launching_ && !pairing && !net_test_open_ && age_ > 0.6f && !host_prompt_.is_open() &&
+        !port_prompt_.is_open() && !unpair_dialog_.is_open() && !switch_dialog_.is_open())
+    {
+        advisor_checked_ = true;
+        if (eclipse::take_bitrate_advice(&pending_advice_))
+        {
+            char body[512];
+            const bool higher = pending_advice_.suggested_mbps > pending_advice_.current_mbps;
+            if (higher)
+                std::snprintf(body, sizeof(body),
+                              i18n::tr("Last session ran cleanly (%u.%02u%% loss).\n\n"
+                                       "Recommendation: increase bitrate from %u to %u Mbps."),
+                              pending_advice_.avg_loss_x100 / 100u,
+                              pending_advice_.avg_loss_x100 % 100u, pending_advice_.current_mbps,
+                              pending_advice_.suggested_mbps);
+            else
+                std::snprintf(
+                    body, sizeof(body),
+                    i18n::tr("Last session had %u.%02u%% packet loss (%u stutters/min).\n\n"
+                             "Recommendation: lower bitrate from %u to %u Mbps."),
+                    pending_advice_.avg_loss_x100 / 100u, pending_advice_.avg_loss_x100 % 100u,
+                    pending_advice_.stutters_per_min, pending_advice_.current_mbps,
+                    pending_advice_.suggested_mbps);
+            ui::DialogContent content;
+            content.icon = higher ? ui::StatusKind::info : ui::StatusKind::warning;
+            content.title = higher ? i18n::tr("Your network can handle more")
+                                   : i18n::tr("Your network is near its limit");
+            content.body = body;
+            content.buttons = {{i18n::tr("Not now")}, {i18n::tr("Apply"), ui::ButtonKind::primary}};
+            content.default_button = 1;
+            advisor_dialog_.open(std::move(content), feedback);
+        }
+    }
+
     if (update_ui_ != UpdateUi::hidden)
     {
         update_modal(input, dt, feedback);
+    }
+    else if (net_test_open_)
+    {
+        update_net_test(input, dt, feedback);
+    }
+    else if (advisor_dialog_.is_open())
+    {
+        if (advisor_dialog_.handle(input, feedback) == ui::Event::activated &&
+            advisor_dialog_.choice() == 1 && pending_advice_.valid)
+        {
+            model_.settings().bitrate_mbps = pending_advice_.suggested_mbps;
+            model_.SettingsChanged();
+            sync_settings_from_config();
+            sync_profile(false);
+            feedback.play(audio::Cue::saved);
+            toasts_.push(ui::StatusKind::success, i18n::tr("Bitrate updated"),
+                         std::to_string(pending_advice_.suggested_mbps) + " Mbps");
+            pending_advice_ = {};
+        }
     }
     else if (launching_)
     {
@@ -1627,6 +1784,7 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     apps_.update(dt);
     start_.update(dt);
     stop_.update(dt);
+    net_test_btn_.update(dt);
     shelf_.update(dt);
     no_apps_.update(dt);
     loading_apps_.update(dt);
@@ -1642,8 +1800,23 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     host_prompt_.update(dt);
     unpair_dialog_.update(dt);
     switch_dialog_.update(dt);
+    advisor_dialog_.update(dt);
     update_dialog_.update(dt);
     update_ring_.update(dt);
+    net_test_fade_.target = net_test_open_ ? 1.0f : 0.0f;
+    net_test_fade_.update(dt, 14.0f);
+    if (net_test_open_)
+    {
+        const auto snap = net_test_.snapshot();
+        const float target = snap.phase == eclipse::NetTestPhase::finished
+                                 ? static_cast<float>(snap.best_passed_kbps) / 1000.0f
+                                 : snap.live_mbps;
+        const float stiffness = 110.0f;
+        const float damping = 16.0f;
+        const float force = (target - gauge_mbps_) * stiffness - gauge_vel_ * damping;
+        gauge_vel_ += force * dt;
+        gauge_mbps_ = std::max(0.0f, gauge_mbps_ + gauge_vel_ * dt);
+    }
     update_fade_.target =
         update_ui_ == UpdateUi::working || update_ui_ == UpdateUi::closing ? 1.0f : 0.0f;
     update_fade_.update(dt, 14.0f);
@@ -1837,6 +2010,7 @@ void View::set_games_zone(int zone, ui::Feedback &feedback)
     apps_.set_active(zone == 0);
     start_.set_active(zone == 1);
     stop_.set_active(zone == 2);
+    net_test_btn_.set_active(zone == 3);
     feedback.play(audio::Cue::focus);
 }
 
@@ -1844,7 +2018,7 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
 {
     if (apps_.items().empty())
     {
-        // Nothing to choose: Cross does what the message offers.
+        // Nothing to choose: confirm does what the message offers.
         if (input.is_pressed(Action::confirm))
         {
             const moonlight_backend_snapshot_t &backend = model_.backend();
@@ -1884,23 +2058,41 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
     {
         set_games_zone(0, feedback);
     }
-    else if (input.nav == Direction::right && games_zone_ == 1 && !stop_.disabled())
+    else if (input.nav == Direction::right && games_zone_ == 1)
     {
-        set_games_zone(2, feedback);
+        if (!stop_.disabled())
+            set_games_zone(2, feedback);
+        else if (!net_test_btn_.disabled())
+            set_games_zone(3, feedback);
+    }
+    else if (input.nav == Direction::right && games_zone_ == 2 && !net_test_btn_.disabled())
+    {
+        set_games_zone(3, feedback);
     }
     else if (input.nav == Direction::left && games_zone_ == 2)
     {
         set_games_zone(1, feedback);
+    }
+    else if (input.nav == Direction::left && games_zone_ == 3)
+    {
+        set_games_zone(stop_.disabled() ? 1 : 2, feedback);
     }
     else if (games_zone_ == 1)
     {
         if (start_.handle(input, feedback) == ui::Event::activated)
             launch(feedback);
     }
-    else if (stop_.handle(input, feedback) == ui::Event::activated)
+    else if (games_zone_ == 2)
     {
-        model_.StopApp();
-        set_games_zone(1, feedback);
+        if (stop_.handle(input, feedback) == ui::Event::activated)
+        {
+            model_.StopApp();
+            set_games_zone(1, feedback);
+        }
+    }
+    else if (net_test_btn_.handle(input, feedback) == ui::Event::activated)
+    {
+        open_net_test(feedback);
     }
 }
 
@@ -2053,6 +2245,10 @@ void View::update_settings(const InputFrame &input, ui::Feedback &feedback)
         language_.set_bounds({row.x + row.w - 440.0f, row.y, 440.0f, row.h});
         language_.open(feedback);
     }
+    else if (event == ui::Event::activated && form_.changed_id() == kEclipseNetTest)
+    {
+        open_net_test(feedback);
+    }
 }
 
 // ---- drawing -------------------------------------------------------------
@@ -2115,6 +2311,8 @@ void View::draw(Frame &frame) const
     host_prompt_.draw(above);
     unpair_dialog_.draw(above);
     switch_dialog_.draw(above);
+    advisor_dialog_.draw(above);
+    draw_net_test(above);
     draw_update(above);
     draw_update_notes(above);
     update_dialog_.draw(above);
@@ -2170,7 +2368,8 @@ void View::draw_header(ui::Canvas &canvas, ui::Painter &paint) const
 bool View::can_hold_to_exit() const
 {
     return screen_ == 0 && update_ui_ == UpdateUi::hidden && !launching_ && !model_.pairing() &&
-           !host_prompt_.is_open() && !port_prompt_.is_open() && !unpair_dialog_.is_open();
+           !net_test_open_ && !advisor_dialog_.is_open() && !host_prompt_.is_open() &&
+           !port_prompt_.is_open() && !unpair_dialog_.is_open();
 }
 
 void View::draw_footer(ui::Canvas &canvas, ui::Painter &paint) const
@@ -2467,6 +2666,14 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
         backend.apps[std::min(model_.selected_app(), backend.app_count - 1)];
     const bool running = backend.current_app_id == app.id;
     paint.label(ui::upper(backend.name), kMargin, 186.0f, 20.0f, gfx::mix(t.primary, ink, 0.25f));
+    const auto preset = eclipse::detect_quality_preset(config);
+    const char *overlay_name = prosperolight::client_preferences().overlay_level == 3   ? "Detailed"
+                               : prosperolight::client_preferences().overlay_level == 2 ? "Compact"
+                                                                                        : "Minimal";
+    const std::string tag = std::string("ECLIPSE  \xC2\xB7  ") +
+                            i18n::tr(eclipse::quality_preset_label(preset)) + "  \xC2\xB7  " +
+                            i18n::tr(overlay_name);
+    paint.label(tag, kRight, 186.0f, 19.0f, t.primary, gfx::Align::right);
     paint.bounded_heading(app.name, kMargin - 3.0f, 268.0f, 76.0f, ink, 1180.0f);
     const bool offline = !backend.online;
     const Color state = offline ? t.text_muted : running ? t.success : quiet;
@@ -2485,6 +2692,7 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
     paint.body(text, kMargin + 26.0f + word + 30.0f, 325.0f, 24.0f, quiet);
     start_.draw(canvas);
     stop_.draw(canvas);
+    net_test_btn_.draw(canvas);
 
     shelf_.draw(canvas);
     apps_.draw(canvas);
@@ -2963,6 +3171,309 @@ void View::draw_loader_tip(ui::Canvas &canvas) const
     ui::draw_button(list, canvas.fonts, glyph, ui::Button::l1, x, cy, 38.0f);
     x += ui::button_width(ui::Button::l1, 38.0f) + 18.0f;
     paint.body(i18n::tr("ends the stream and returns here"), x, cy + 9.0f, 26.0f, ink);
+    list.pop_opacity();
+}
+
+void View::open_net_test(ui::Feedback &feedback)
+{
+    const moonlight_config_host_t *host = model_.selected_host();
+    if (!host || !host->address[0])
+    {
+        toasts_.push(ui::StatusKind::warning, i18n::tr("No PC selected"),
+                     i18n::tr("Choose a PC first, or add one by its address."));
+        feedback.play(audio::Cue::error);
+        return;
+    }
+    net_test_open_ = true;
+    gauge_mbps_ = 0.0f;
+    gauge_vel_ = 0.0f;
+    net_test_focus_ = 0;
+    feedback.play(audio::Cue::modal_open);
+    (void)net_test_.start(host->address, worker_start_);
+}
+
+void View::apply_net_test_recommendation(ui::Feedback &feedback)
+{
+    if (model_.session_only())
+        return;
+    const auto snap = net_test_.snapshot();
+    if (snap.phase != eclipse::NetTestPhase::finished)
+        return;
+    const auto rec = eclipse::recommend_from_kbps(snap.best_passed_kbps);
+    moonlight_config_t &config = model_.settings();
+    config.stream_resolution = rec.resolution;
+    config.stream_fps = rec.fps;
+    config.video_codec = rec.codec;
+    config.bitrate_mbps = rec.bitrate_mbps;
+    if (rec.codec == MOONLIGHT_VIDEO_CODEC_H264)
+        config.hdr_enabled = 0u;
+    auto prefs = prosperolight::client_preferences();
+    if (prefs.custom_fps)
+    {
+        prefs.custom_fps = false;
+        (void)prosperolight::client_preferences_save(prefs);
+    }
+    model_.SettingsChanged();
+    sync_settings_from_config();
+    sync_profile(false);
+    feedback.play(audio::Cue::saved);
+    toasts_.push(ui::StatusKind::success, i18n::tr("Settings updated"), i18n::tr(rec.summary_key));
+    net_test_.cancel();
+    net_test_open_ = false;
+}
+
+void View::update_net_test(const InputFrame &input, float, ui::Feedback &feedback)
+{
+    if (input.is_pressed(Action::back))
+    {
+        net_test_.cancel();
+        net_test_open_ = false;
+        feedback.play(audio::Cue::modal_close);
+        return;
+    }
+
+    const auto snap = net_test_.snapshot();
+    const bool done = snap.phase == eclipse::NetTestPhase::finished;
+    const bool retryable = done || snap.phase == eclipse::NetTestPhase::no_helper ||
+                           snap.phase == eclipse::NetTestPhase::error;
+    if (!retryable)
+        return;
+
+    const int max_choice =
+        done ? 2 : 1; // finished: [Apply, Test again, Close]; error: [Test again, Close]
+    if (net_test_focus_ > max_choice)
+        net_test_focus_ = max_choice;
+
+    if (input.nav == Direction::left && net_test_focus_ > 0)
+    {
+        --net_test_focus_;
+        feedback.play(audio::Cue::focus);
+    }
+    else if (input.nav == Direction::right && net_test_focus_ < max_choice)
+    {
+        ++net_test_focus_;
+        feedback.play(audio::Cue::focus);
+    }
+    else if (input.is_pressed(Action::confirm))
+    {
+        if (done && net_test_focus_ == 0)
+        {
+            apply_net_test_recommendation(feedback);
+        }
+        else if ((done && net_test_focus_ == 1) || (!done && net_test_focus_ == 0))
+        {
+            gauge_mbps_ = 0.0f;
+            gauge_vel_ = 0.0f;
+            const moonlight_config_host_t *host = model_.selected_host();
+            if (host && host->address[0])
+            {
+                feedback.play(audio::Cue::select);
+                (void)net_test_.start(host->address, worker_start_);
+            }
+        }
+        else
+        {
+            net_test_.cancel();
+            net_test_open_ = false;
+            feedback.play(audio::Cue::modal_close);
+        }
+    }
+}
+
+void View::draw_net_test(ui::Canvas &canvas) const
+{
+    const float shown = net_test_fade_.value;
+    if (shown <= 0.01f)
+        return;
+
+    const ui::Theme &t = theme_;
+    gfx::DrawList &list = canvas.list;
+    list.rounded_rect({0.0f, 0.0f, gfx::kVirtualWidth, gfx::kVirtualHeight}, 0.0f,
+                      Color::rgb(0x000000, 0.62f * shown));
+    list.push_opacity(shown);
+
+    const Rect panel = kNetTestPanel;
+    ui::draw_overlay_panel(canvas, t, panel, false, 0.72f);
+    ui::Painter paint(list, canvas.fonts, t, canvas.glass);
+
+    const auto snap = net_test_.snapshot();
+    const moonlight_config_host_t *host = model_.selected_host();
+    const char *host_name = host && host->name[0] ? host->name : (snap.host[0] ? snap.host : "");
+
+    // Header
+    list.rounded_rect({panel.x + 48.0f, panel.y + 38.0f, 6.0f, 46.0f}, 3.0f, t.primary);
+    paint.label("ECLIPSE", panel.x + 68.0f, panel.y + 52.0f, 18.0f, t.primary);
+    paint.heading(i18n::tr("Streaming network test"), panel.x + 68.0f, panel.y + 92.0f, 36.0f);
+    paint.body(host_name, panel.x + panel.w - 48.0f, panel.y + 88.0f, 22.0f, t.text_muted,
+               gfx::Align::right);
+
+    // Left column: Animated circular speedometer gauge
+    const float gcx = panel.x + 255.0f;
+    const float gcy = panel.y + 345.0f;
+    const float radius = 164.0f;
+    const float thickness = 20.0f;
+    constexpr float kGaugeStart = -2.0943951f; // -120 deg
+    constexpr float kGaugeSweep = 4.1887902f;  // 240 deg
+    constexpr float kGaugeMax = 160.0f;
+
+    list.arc(gcx, gcy, radius, thickness, kGaugeStart, kGaugeSweep, t.text_muted.with_alpha(0.18f),
+             true);
+
+    const float frac = std::clamp(gauge_mbps_ / kGaugeMax, 0.0f, 1.0f);
+    const Color gauge_color =
+        snap.phase == eclipse::NetTestPhase::no_helper || snap.phase == eclipse::NetTestPhase::error
+            ? t.danger
+        : snap.phase == eclipse::NetTestPhase::finished && snap.best_passed_kbps >= 80000u
+            ? t.success
+            : t.primary;
+    if (frac > 0.004f)
+    {
+        list.arc(gcx, gcy, radius, thickness, kGaugeStart, kGaugeSweep * frac, gauge_color, true);
+    }
+
+    // Scale tick marks at 0, 20, 50, 80, 120, 150 Mbps
+    static constexpr float kMarks[] = {0.0f, 20.0f, 50.0f, 80.0f, 120.0f, 150.0f};
+    for (float mark : kMarks)
+    {
+        const float a = kGaugeStart + kGaugeSweep * (mark / kGaugeMax);
+        const float sa = std::sin(a);
+        const float ca = std::cos(a);
+        list.line(gcx + sa * (radius - 26.0f), gcy - ca * (radius - 26.0f),
+                  gcx + sa * (radius - 36.0f), gcy - ca * (radius - 36.0f), 2.5f,
+                  t.text_muted.with_alpha(0.55f));
+    }
+
+    // Needle
+    const float needle_a = kGaugeStart + kGaugeSweep * frac;
+    const float needle_r = radius - 42.0f;
+    list.line(gcx, gcy, gcx + std::sin(needle_a) * needle_r, gcy - std::cos(needle_a) * needle_r,
+              4.0f, gauge_color);
+    list.circle(gcx, gcy, 12.0f, gauge_color);
+    list.circle(gcx, gcy, 5.0f, t.page);
+
+    char num_buf[32];
+    std::snprintf(num_buf, sizeof(num_buf), "%.1f", static_cast<double>(gauge_mbps_));
+    paint.heading(num_buf, gcx, gcy + 78.0f, 44.0f, gfx::Align::center);
+    paint.label("Mbps", gcx, gcy + 112.0f, 20.0f, t.text_muted, gfx::Align::center);
+
+    char lat_buf[64];
+    if (snap.latency_valid)
+        std::snprintf(lat_buf, sizeof(lat_buf), "Ping %.1f ms  \xC2\xB7  Jitter %.1f ms",
+                      static_cast<double>(snap.latency_ms), static_cast<double>(snap.jitter_ms));
+    else if (snap.phase == eclipse::NetTestPhase::pinging)
+        std::snprintf(lat_buf, sizeof(lat_buf), "%s...", i18n::tr("Measuring latency"));
+    else
+        std::snprintf(lat_buf, sizeof(lat_buf), "UDP %u", eclipse::kNetTestPort);
+    paint.body(lat_buf, gcx, panel.y + panel.h - 122.0f, 21.0f, t.text, gfx::Align::center);
+
+    // Right column: Step checklist and result
+    const float rx = panel.x + 510.0f;
+    const float rw = panel.w - 560.0f;
+    const char *status_line =
+        snap.phase == eclipse::NetTestPhase::pinging    ? i18n::tr("Measuring latency")
+        : snap.phase == eclipse::NetTestPhase::testing  ? i18n::tr("Testing streaming speed")
+        : snap.phase == eclipse::NetTestPhase::finished ? i18n::tr("Test complete")
+        : snap.phase == eclipse::NetTestPhase::no_helper
+            ? i18n::tr("Eclipse Helper did not respond")
+            : snap.error;
+    paint.label(status_line, rx, panel.y + 158.0f, 23.0f, gauge_color);
+
+    if (snap.phase == eclipse::NetTestPhase::no_helper)
+    {
+        list.bordered_rect({rx, panel.y + 190.0f, rw, 150.0f}, 14.0f, t.danger.with_alpha(0.10f),
+                           1.5f, t.danger.with_alpha(0.45f));
+        ui::paragraph(
+            list, canvas.fonts.regular,
+            i18n::tr("Run install-helper.ps1 on your PC to open UDP 48100 and try again."),
+            rx + 22.0f, panel.y + 236.0f, 22.0f, rw - 44.0f, 32.0f, t.text, 4);
+    }
+    else
+    {
+        for (int i = 0; i < eclipse::kNetTestStepCount; ++i)
+        {
+            const auto &step = snap.steps[i];
+            const float row_y = panel.y + 186.0f + static_cast<float>(i) * 52.0f;
+            const bool active =
+                snap.phase == eclipse::NetTestPhase::testing && snap.current_step == i;
+            const Color row_bg = active ? t.primary.with_alpha(0.14f) : t.surface.with_alpha(0.45f);
+            const Color dot = step.done ? (step.passed ? t.success : t.danger)
+                              : active  ? t.primary
+                                        : t.text_muted.with_alpha(0.35f);
+            list.rounded_rect({rx, row_y, rw, 44.0f}, 10.0f, row_bg);
+            list.circle(rx + 22.0f, row_y + 22.0f, 6.0f, dot);
+            char target_txt[32];
+            std::snprintf(target_txt, sizeof(target_txt), "%u Mbps", step.target_kbps / 1000u);
+            paint.label(target_txt, rx + 42.0f, row_y + 29.0f, 22.0f, t.text);
+
+            char detail_txt[64] = "";
+            if (step.done)
+                std::snprintf(detail_txt, sizeof(detail_txt), "%.1f Mbps  \xC2\xB7  %.1f%% loss",
+                              static_cast<double>(step.achieved_mbps),
+                              static_cast<double>(step.loss_pct));
+            else if (active)
+                std::snprintf(detail_txt, sizeof(detail_txt), "%.1f Mbps",
+                              static_cast<double>(snap.live_mbps));
+            if (detail_txt[0])
+                paint.body(detail_txt, rx + rw - 18.0f, row_y + 29.0f, 20.0f,
+                           step.done ? (step.passed ? t.success : t.danger) : t.primary,
+                           gfx::Align::right);
+        }
+    }
+
+    if (snap.phase == eclipse::NetTestPhase::finished)
+    {
+        const auto rec = eclipse::recommend_from_kbps(snap.best_passed_kbps);
+        const float box_y = panel.y + 462.0f;
+        list.bordered_rect({rx, box_y, rw, 94.0f}, 14.0f, t.primary.with_alpha(0.12f), 1.5f,
+                           t.primary.with_alpha(0.55f));
+        paint.label(ui::upper(i18n::tr("Recommended profile")), rx + 20.0f, box_y + 32.0f, 18.0f,
+                    t.primary);
+        paint.heading(i18n::tr(rec.summary_key), rx + 20.0f, box_y + 70.0f, 26.0f, t.text);
+    }
+
+    // Action buttons row
+    const bool done = snap.phase == eclipse::NetTestPhase::finished;
+    const bool retryable = done || snap.phase == eclipse::NetTestPhase::no_helper ||
+                           snap.phase == eclipse::NetTestPhase::error;
+    if (retryable)
+    {
+        const char *labels[3];
+        int btn_count = 0;
+        if (done)
+            labels[btn_count++] = i18n::tr("Apply");
+        labels[btn_count++] = i18n::tr("Test again");
+        labels[btn_count++] = i18n::tr("Close");
+        float bx = rx;
+        const float by = panel.y + panel.h - 102.0f;
+        for (int b = 0; b < btn_count; ++b)
+        {
+            const bool focused = (b == net_test_focus_);
+            const float bw = std::max(148.0f, paint.label_width(labels[b], 21.0f) + 46.0f);
+            const Color fill = (done && b == 0 && focused) ? t.primary
+                               : focused                   ? t.primary.with_alpha(0.24f)
+                                                           : t.surface.with_alpha(0.5f);
+            const Color ink = (done && b == 0 && focused) ? t.on_primary : t.text;
+            const Color edge = focused ? t.primary : t.text_muted.with_alpha(0.3f);
+            list.bordered_rect({bx, by, bw, 52.0f}, 12.0f, fill, focused ? 2.5f : 1.0f, edge);
+            paint.label(labels[b], bx + bw * 0.5f, by + 34.0f, 21.0f, ink, gfx::Align::center);
+            bx += bw + 14.0f;
+        }
+    }
+
+    // Bottom glyph hints (no literal button names in string literals)
+    const ui::GlyphStyle glyph = t.dark ? ui::GlyphStyle::dark() : ui::GlyphStyle::light();
+    float hx = panel.x + 48.0f;
+    const float hy = panel.y + panel.h - 46.0f;
+    if (retryable)
+    {
+        ui::draw_button(list, canvas.fonts, glyph, ui::Button::cross, hx, hy, 28.0f);
+        hx += ui::button_width(ui::Button::cross, 28.0f) + 10.0f;
+        hx += paint.body(i18n::tr("Select"), hx, hy + 7.0f, 21.0f, t.text_muted) + 32.0f;
+    }
+    ui::draw_button(list, canvas.fonts, glyph, ui::Button::circle, hx, hy, 28.0f);
+    hx += ui::button_width(ui::Button::circle, 28.0f) + 10.0f;
+    paint.body(i18n::tr("Close"), hx, hy + 7.0f, 21.0f, t.text_muted);
+
     list.pop_opacity();
 }
 

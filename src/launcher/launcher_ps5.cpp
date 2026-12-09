@@ -580,6 +580,7 @@ Result Run(Selection *selection, const char *stream_error, bool first_start)
                 model.set_update_check(CheckForUpdate);
             model.Initialize(static_cast<std::uint64_t>(sys::monotonic_us() / 1000));
             View view(model, fonts);
+            view.set_worker_start(PlaceWorker);
             view.set_version(storage::paths().app_version);
             const auto app_icon = LoadAppIcon(renderer.batch(), storage::paths().app);
             view.set_app_icon(app_icon);

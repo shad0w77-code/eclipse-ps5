@@ -757,6 +757,7 @@ typedef struct native_agc_presenter
     void *flip_queue;
     uint32_t pending_flip_mode;
     uint8_t overlay_kind;
+    uint8_t overlay_level;
     uint8_t hdr;
     uint8_t ready;
     uint8_t stream_receipt;
@@ -787,12 +788,14 @@ static native_agc_presenter_t presenter = {
     .flip_queue = nullptr,
     .pending_flip_mode = 0,
     .overlay_kind = 0,
+    .overlay_level = 0,
     .hdr = 0,
     .ready = 0,
     .stream_receipt = 0,
 };
 static uint8_t agc_initialized;
-static std::atomic<int> hud_enabled = 0;
+static std::atomic<int> hud_level = 0;
+static std::atomic<int> hud_preferred_level = 3;
 static std::atomic<int> keyboard_enabled = 0;
 static std::atomic<uint32_t> keyboard_selected = 0;
 static std::atomic<int> keyboard_shifted = 0;
@@ -1208,12 +1211,26 @@ static void update_presenter_output_status(const char *stage)
 
 void native_agc_set_hud_enabled(int enabled)
 {
-    std::atomic_store_explicit(&hud_enabled, enabled != 0, std::memory_order_relaxed);
+    const int target = enabled ? hud_preferred_level.load(std::memory_order_relaxed) : 0;
+    std::atomic_store_explicit(&hud_level, target, std::memory_order_relaxed);
 }
 
 int native_agc_hud_enabled(void)
 {
-    return std::atomic_load_explicit(&hud_enabled, std::memory_order_relaxed);
+    return std::atomic_load_explicit(&hud_level, std::memory_order_relaxed) != 0 ? 1 : 0;
+}
+
+void native_agc_set_hud_level(int level)
+{
+    const int clamped = level < 0 ? 0 : level > 3 ? 3 : level;
+    if (clamped > 0)
+        std::atomic_store_explicit(&hud_preferred_level, clamped, std::memory_order_relaxed);
+    std::atomic_store_explicit(&hud_level, clamped, std::memory_order_relaxed);
+}
+
+int native_agc_hud_level(void)
+{
+    return std::atomic_load_explicit(&hud_level, std::memory_order_relaxed);
 }
 
 void native_agc_keyboard_snapshot(int *enabled, uint32_t *selected, int *shifted)
@@ -1437,18 +1454,22 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
     void *target;
     uint32_t words = 0;
     int draw_keyboard = std::atomic_load_explicit(&keyboard_enabled, std::memory_order_acquire);
-    int draw_hud = !draw_keyboard && native_agc_hud_enabled() && metrics;
+    int level = native_agc_hud_level();
+    int draw_hud = !draw_keyboard && level > 0 && metrics;
     int draw_overlay = draw_keyboard || draw_hud;
     uint32_t render_width;
     uint32_t render_height;
     uint32_t overlay_scale;
     uint32_t overlay_inset_x;
     uint32_t overlay_inset_y;
-    uint32_t overlay_width = draw_keyboard ? KEYBOARD_WIDTH : HUD_WIDTH;
-    uint32_t overlay_height = draw_keyboard ? KEYBOARD_HEIGHT : HUD_HEIGHT;
+    uint32_t hud_w = HUD_WIDTH;
+    uint32_t hud_h = HUD_HEIGHT;
+    stream_overlay::hud_dimensions(level, &hud_w, &hud_h);
+    uint32_t overlay_width = draw_keyboard ? KEYBOARD_WIDTH : hud_w;
+    uint32_t overlay_height = draw_keyboard ? KEYBOARD_HEIGHT : hud_h;
     uint32_t overlay_x;
     uint32_t overlay_y;
-    float overlay_alpha = draw_keyboard ? .82f : .5f;
+    float overlay_alpha = draw_keyboard ? .82f : (level <= 2 ? .78f : .72f);
     unsigned render_waits;
     int32_t result;
     char receipt[512];
@@ -1492,6 +1513,13 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
     overlay_y =
         draw_keyboard ? KEYBOARD_Y * overlay_scale : overlay_inset_y + HUD_Y * overlay_scale;
 
+    if (defer_flip)
+        stream_overlay::graph.record(true, moonlight::performance_now_us(),
+                                     metrics && metrics->target_fps ? metrics->target_fps
+                                                                    : requested_fps);
+    else
+        stream_overlay::graph.record(false, 0, requested_fps);
+
     target = (uint8_t *)presenter.framebuffer + buffer_index * presenter.framebuffer_bytes;
     if (draw_keyboard)
     {
@@ -1515,7 +1543,8 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
     }
     else if (draw_hud)
     {
-        if (presenter.overlay_kind != 1u || frame_number % 6u == 0)
+        if (presenter.overlay_kind != 1u || presenter.overlay_level != (uint8_t)level ||
+            frame_number % 6u == 0)
         {
             result = wait_for_marker(presenter.overlay_marker, NULL);
             if (result != 0)
@@ -1523,12 +1552,14 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
             const uint64_t overlay_started = moonlight::performance_now_us();
             refresh_hud_surface(presenter.shader_memory + HUD_SURFACE_OFFSET, metrics,
                                 visible_width, visible_height, render_width, render_height,
-                                presenter.scanout_refresh_x100, hdr);
-            flush_gpu_data(presenter.shader_memory + HUD_SURFACE_OFFSET, HUD_SURFACE_BYTES);
+                                presenter.scanout_refresh_x100, hdr, level);
+            flush_gpu_data(presenter.shader_memory + HUD_SURFACE_OFFSET,
+                           (size_t)overlay_width * overlay_height * 3u / 2u);
             moonlight::record_performance_elapsed(agc_performance.overlay, overlay_started);
         }
     }
     presenter.overlay_kind = draw_keyboard ? 2u : draw_hud ? 1u : 0u;
+    presenter.overlay_level = draw_hud ? (uint8_t)level : 0u;
     // Loading frames always wait for vblank; only stream frames may tear.
     const uint32_t flip_mode = defer_flip ? effective_flip_mode() : VIDEO_OUT_FLIP_MODE_VSYNC;
     bool submitted = false;

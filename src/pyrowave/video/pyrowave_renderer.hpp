@@ -39,6 +39,7 @@ class PyroWaveRenderer
     unsigned overlay_tick_ = 0;
     uint32_t last_key_ = UINT32_MAX;
     int last_shift_ = -1;
+    int last_hud_level_ = -1;
     unsigned overlay_kind_ = 0;
     VkRenderPass pass_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;

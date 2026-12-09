@@ -6,6 +6,9 @@
 
 #pragma once
 
+#include "eclipse_bitrate_advisor.hpp"
+#include "eclipse_net_test.hpp"
+#include "eclipse_presets.hpp"
 #include "launcher/launcher_model.hpp"
 
 #include "core/input.hpp"
@@ -67,6 +70,12 @@ class View
     }
 
     View(Model &model, const hui::ui::Fonts &fonts);
+    ~View();
+
+    void set_worker_start(void (*start)())
+    {
+        worker_start_ = start;
+    }
 
     void set_version(std::string version)
     {
@@ -221,6 +230,10 @@ class View
     void draw_about(hui::ui::Canvas &canvas, hui::ui::Painter &paint) const;
     void draw_pairing(hui::ui::Canvas &canvas) const;
     void draw_update(hui::ui::Canvas &canvas) const;
+    void open_net_test(hui::ui::Feedback &feedback);
+    void update_net_test(const hui::InputFrame &input, float dt, hui::ui::Feedback &feedback);
+    void draw_net_test(hui::ui::Canvas &canvas) const;
+    void apply_net_test_recommendation(hui::ui::Feedback &feedback);
     void update_modal(const hui::InputFrame &input, float dt, hui::ui::Feedback &feedback);
     void open_update_failure(const char *reason, hui::ui::Feedback &feedback);
     void open_update_offer(hui::ui::Feedback &feedback, bool on_notes);
@@ -265,6 +278,7 @@ class View
     hui::ui::GridView apps_;
     hui::ui::PushButton start_;
     hui::ui::PushButton stop_;
+    hui::ui::PushButton net_test_btn_;
     hui::ui::SectionHeader shelf_;
     hui::ui::EmptyState no_apps_;
     hui::ui::Spinner loading_apps_;
@@ -331,6 +345,18 @@ class View
     bool start_stream_ = false;
     hui::ui::ToastStack toasts_;
     std::string pending_error_;
+
+    // Eclipse network speedometer test & bitrate advisor
+    void (*worker_start_)() = nullptr;
+    eclipse::NetTestRunner net_test_;
+    bool net_test_open_ = false;
+    hui::tween::Spring net_test_fade_;
+    float gauge_mbps_ = 0.0f;
+    float gauge_vel_ = 0.0f;
+    int net_test_focus_ = 0;
+    bool advisor_checked_ = false;
+    eclipse::BitrateAdvice pending_advice_{};
+    hui::ui::Dialog advisor_dialog_;
 };
 
 } // namespace launcher

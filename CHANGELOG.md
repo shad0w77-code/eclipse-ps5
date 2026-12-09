@@ -2,13 +2,15 @@
 
 ## 1.000.000
 
-Lançamento inicial do **Eclipse PS5** (`PPSA99770`), baseado no [ProsperoLight](https://github.com/BlackBearRevived/ProsperoLight) (`1.000.280`).
+Lançamento **Eclipse PS5 1.0** (`PPSA99770`), unindo os recursos exclusivos do [Eclipse Android](https://github.com/shad0w77-code/eclipse) à base nativa do [ProsperoLight](https://github.com/BlackBearRevived/ProsperoLight) (`1.000.280`).
 
-### Adicionado e alterado
+### Recursos exclusivos do Eclipse PS5
 
-- **Identidade própria para PS5:** `Title ID` dedicado (`PPSA99770`), pasta de dados `/data/eclipse`, novo ícone, banner/artes de apresentação e tema visual escuro com destaque em ciano (`#0B1220` / `#22D3EE`).
-- **Build otimizado em `.pkg` e `.zip`:** empacotamento nativo com `FEC_SIMD=1`, `OPUS_SIMD=1`, `PERFORMANCE_DETAIL=1`, `FLIP_POLL_US=200`, `INPUT_POLL_US=2000` e `VIDEO_SLICES_PER_FRAME=8`, gerando `PPSA99770.pkg` (FPKG via `ps5-pkgkit`) e `PPSA99770.zip`.
-- **Base herdada:** decodificação por hardware H.264/HEVC (HDR10) via `VideoDec2` e `AGC`, até 4K 120 Hz, VRR (`Paced+VRR`), PyroWave, áudio Opus estéreo / 5.1, DualSense nativo (hápticos e gatilhos adaptativos) e Wake-on-LAN.
+- **Velocímetro de rede UDP (`48100`):** tela dedicada com ponteiro circular animado em Mbps, medição de ping/jitter, teste progressivo de `20` a `150 Mbps`, compatibilidade com `tools/host/eclipse-helper.ps1` e botão **Aplicar** com perfil recomendado.
+- **Overlay de desempenho em 3 níveis:** pressione `Touchpad + R1` durante o streaming para ciclar entre **Desligado → Mínimo → Compacto → Detalhado**, com barra lateral ciano, indicador de saúde verde/âmbar/vermelho, bitrate em tempo real, engasgos e gráfico colorido de ritmo dos quadros (suportado em `VideoDec2/AGC` e `PyroWave`).
+- **Bitrate Advisor pós-sessão:** avalia perda de pacotes, engasgos e consumo de bitrate em sessões de 2+ minutos e sugere ajustes seguros respeitando os limites do decodificador do PS5.
+- **Perfis Eclipse de Qualidade e Latência:** seleção em 1 clique entre *Equilibrado*, *Alto (1440p)*, *Ultra (4K HDR)*, *Competitivo (120 FPS)* e *Economia*, além dos modos *Equilibrado*, *Responsivo* e *VRR Fluido* e estilo inicial do overlay na seção **Eclipse** em Configurações e atalho rápido **Testar rede** na tela de Jogos.
+- **Identidade e empacotamento:** `Title ID` dedicado (`PPSA99770`), dados em `/data/eclipse`, ícone e artes próprias e build `.pkg` + `.zip` com `FEC_SIMD=1`, `OPUS_SIMD=1`, `PERFORMANCE_DETAIL=1`, `FLIP_POLL_US=200`, `INPUT_POLL_US=2000` e `VIDEO_SLICES_PER_FRAME=8`.
 
 ## Unreleased
 
