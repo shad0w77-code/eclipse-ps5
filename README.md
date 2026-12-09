@@ -59,6 +59,20 @@ Para usar o botão **Testar rede** apontando para o PC Windows, execute uma vez 
 ```
 Isso registra o `Eclipse Helper` na porta **UDP 48100** e abre a regra no firewall do Windows.
 
+## Como funciona e como usar (Resumo rápido)
+
+1. **No PC:** abra o **Apollo** (recomendado) ou **Sunshine**. Após parear o PS5, confira na aba **PIN / Clients** do Apollo se o PS5 tem permissão para iniciar aplicativos e controlar entrada (evita erro `403 Permission denied`).
+2. **No PS5 (Pareamento):** na aba **PCs**, selecione o PC detectado (ou adicione pelo IPv4), clique em **Parear este PC** e digite o PIN na interface web do Apollo/Sunshine.
+3. **Teste de rede (opcional):** em **Jogos → Testar rede** (ou **Configurações → Eclipse → Testar rede**), rode o Velocímetro UDP para descobrir o bitrate ideal e clique em **Aplicar**.
+4. **Perfis rápidos:** em **Configurações → Eclipse**, escolha um **Perfil de qualidade** (*Equilibrado*, *Alto 1440p*, *Ultra 4K HDR*, *Competitivo 120* ou *Economia*) e um **Modo de latência**. Para **4K 60 FPS**, recomenda-se **50–80 Mbps** com **Pipeline = Clássico**.
+5. **Jogar:** abra a aba **Jogos**, escolha **Desktop** ou um jogo e pressione **X**.
+
+## Como ativar as métricas e o overlay em 3 níveis
+
+- **Durante o jogo (ao vivo):** segure o **clique do Touchpad + R1** (`Touchpad + R1`) para alternar na hora:
+  `Desligado → Mínimo (pílula FPS + latência) → Compacto (barra com ping, decode e perda) → Detalhado (painel completo + gráfico colorido) → Desligado`
+- **Sempre ativo desde o início:** vá em **Configurações → Diagnóstico** e ative **Mostrar estatísticas ao iniciar a transmissão**, depois escolha o nível padrão em **Configurações → Eclipse → Estilo do overlay** (*Mínimo*, *Compacto* ou *Detalhado*).
+
 ## Atalhos durante o streaming
 
 | Combinação no DualSense | Ação |
@@ -67,8 +81,10 @@ Isso registra o `Eclipse Helper` na porta **UDP 48100** e abre a regra no firewa
 | `Touchpad (clique) + R1` | Ciclar overlay: Desligado → Mínimo → Compacto → Detalhado |
 | `Touchpad (clique) + Quadrado` | Alternar entre controle e modo mouse |
 | `Touchpad (clique) + Triângulo` | Abrir/fechar teclado na tela |
+| `Touchpad (clique) + L3` / `R3` | Enviar Back / Guide para o PC |
 
-**[Guia completo de uso →](docs/USER_GUIDE.md)** — instalação, pareamento, controles, configurações avançadas e solução de problemas.
+- **[Tutorial completo em Português (instalação, métricas, perfis e logs via FTP) →](docs/TUTORIAL_PTBR.md)**
+- **[English User Guide →](docs/USER_GUIDE.md)** — installation, pairing, controls, advanced settings and troubleshooting.
 
 ## Compilação (CI e Linux/WSL)
 

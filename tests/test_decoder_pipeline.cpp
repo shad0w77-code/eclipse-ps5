@@ -1320,6 +1320,51 @@ static void keyframe_retry_during_mandatory_wait()
     dispose_owner(state);
 }
 
+static void high_fragment_idr_access_units()
+{
+    auto *state = uninitialized_owner();
+    auto sps = fixture::h264(1920, 1080, 1, 42, true, 2);
+    auto pp = id_nal(true, 0), pic = id_nal(false, 0);
+    std::array<char, 4> continuation{0x11, 0x22, 0x33, 0x44};
+
+    auto run_fragment_count = [&](size_t pic_fragments)
+    {
+        LENTRY parameters{}, pps{};
+        parameters.bufferType = BUFFER_TYPE_SPS;
+        parameters.data = reinterpret_cast<char *>(sps.data());
+        parameters.length = int(sps.size());
+        pps.bufferType = BUFFER_TYPE_PPS;
+        pps.data = reinterpret_cast<char *>(pp.data());
+        pps.length = int(pp.size());
+        std::vector<LENTRY> pictures(pic_fragments);
+        int total_bytes = parameters.length + pps.length;
+        for (size_t i = 0; i < pic_fragments; ++i)
+        {
+            pictures[i].bufferType = BUFFER_TYPE_PICDATA;
+            pictures[i].data = i == 0 ? reinterpret_cast<char *>(pic.data()) : continuation.data();
+            pictures[i].length = i == 0 ? int(pic.size()) : int(continuation.size());
+            pictures[i].next = i + 1 < pic_fragments ? &pictures[i + 1] : nullptr;
+            total_bytes += pictures[i].length;
+        }
+        parameters.next = &pps;
+        pps.next = &pictures[0];
+        DECODE_UNIT unit{};
+        unit.bufferList = &parameters;
+        unit.frameType = FRAME_TYPE_IDR;
+        unit.fullLength = total_bytes;
+        return prepare_stream_decoder(state, &unit);
+    };
+
+    // High-bitrate 4K60 IDRs routinely exceed 1024 LAN fragments without exceeding input_size.
+    assert(run_fragment_count(1200));
+    assert(state->running && state->decoder && creates == 1);
+
+    // Unbounded/corrupt chains above 16384 fragments still fail with -30.
+    assert(!run_fragment_count(16385));
+    assert(!state->running && state->last_result == -30);
+    dispose_owner(state);
+}
+
 int main()
 {
     stream_aware_owner();
@@ -1328,6 +1373,7 @@ int main()
     parameter_activation_regressions();
     qsv_stale_parameter_deadline_regressions();
     keyframe_retry_during_mandatory_wait();
+    high_fragment_idr_access_units();
     fragment.data = reinterpret_cast<char *>(access_unit);
     fragment.length = sizeof(access_unit);
     pipelined_then_drained(Model::Queued);

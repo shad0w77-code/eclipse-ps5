@@ -2261,12 +2261,22 @@ static bool configure_stream_decoder(native_renderer_state_t *state,
     return true;
 }
 
+static void report_invalid_au(const char *cause, unsigned count, PDECODE_UNIT unit, int length)
+{
+    char line[192];
+    snprintf(line, sizeof(line),
+             "Native decoder invalid AU: cause=%s count=%u frame=%d type=%d length=%d", cause,
+             count, unit ? unit->frameNumber : -1, unit ? unit->frameType : -1, length);
+    (void)lan_http_report_text(line);
+}
+
 // A changed parameter advertisement is not an activation. PPS/slice IDs select
 // the stream facts. New/reset instances require fresh matching SPS/PPS at an
 // actual IDR boundary. Never replay cached raw parameter NALs.
 static bool prepare_stream_decoder(native_renderer_state_t *state, PDECODE_UNIT unit)
 {
     using namespace moonlight::video;
+    constexpr unsigned kMaxAccessUnitFragments = 16384u;
     const Codec codec = state->mode->codec_type == 1 ? Codec::H264 : Codec::Hevc;
     auto &sets = state->parameter_sets;
     unsigned fragments = 0;
@@ -2278,8 +2288,15 @@ static bool prepare_stream_decoder(native_renderer_state_t *state, PDECODE_UNIT 
     bool conflict = false;
     for (auto *entry = unit->bufferList; entry; entry = entry->next)
     {
-        if (++fragments > 1024 || !entry->data || entry->length <= 0)
+        if (++fragments > kMaxAccessUnitFragments)
         {
+            report_invalid_au("fragments", fragments, unit, entry->length);
+            lifecycle_failure(state, Error::Parameters, -30);
+            return false;
+        }
+        if (!entry->data || entry->length <= 0)
+        {
+            report_invalid_au("entry", fragments, unit, entry->length);
             lifecycle_failure(state, Error::Parameters, -30);
             return false;
         }
@@ -2306,6 +2323,7 @@ static bool prepare_stream_decoder(native_renderer_state_t *state, PDECODE_UNIT 
             }
             if (parsed != ParseResult::Valid)
             {
+                report_invalid_au("sps", fragments, unit, entry->length);
                 lifecycle_failure(state,
                                   parsed == ParseResult::Unsupported ? Error::Unsupported
                                                                      : Error::Parameters,
@@ -2322,6 +2340,7 @@ static bool prepare_stream_decoder(native_renderer_state_t *state, PDECODE_UNIT 
             if (!parameter_ids(codec, data, entry->length, false, id, parent) ||
                 !sets.pps(codec, data, entry->length))
             {
+                report_invalid_au("pps", fragments, unit, entry->length);
                 lifecycle_failure(state, Error::Parameters, -30);
                 return false;
             }
@@ -2665,6 +2684,7 @@ static int decode_access_unit(native_renderer_state_t *state, PDECODE_UNIT decod
     if (state->stream_aware && (!decode_unit->bufferList || decode_unit->fullLength <= 0 ||
                                 size_t(decode_unit->fullLength) > state->input_size))
     {
+        report_invalid_au("bounds", 0, decode_unit, decode_unit->fullLength);
         lifecycle_failure(state, moonlight::video::Error::Parameters, -30);
         return DR_OK;
     }
