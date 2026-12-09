@@ -237,18 +237,38 @@ ui::Theme moonlight_theme()
     t.name = "Eclipse";
     t.family = i18n::tr("Frosted glass");
     t.summary = i18n::tr("ProsperoLight's night blue under frosted panels");
-    t.backdrop.colors[0] = Color::rgb(0x060b16);
+    t.backdrop.mode = gfx::BackdropMode::gradient;
+    t.backdrop.colors[0] = Color::rgb(0x060b14);
     t.backdrop.colors[1] = Color::rgb(0x0b1220);
-    t.backdrop.colors[2] = Color::rgb(0x0891b2);
-    t.backdrop.colors[3] = Color::rgb(0x22d3ee);
+    t.backdrop.colors[2] = Color::rgb(0x132c47);
+    t.backdrop.colors[3] = Color::rgb(0x0b1220);
+    t.backdrop.params[0] = 0.25f;
+    t.backdrop.params[1] = 0.16f;
+    t.backdrop.params[2] = 0.22f;
     t.page = Color::rgb(0x0b1220);
-    t.surface = Color::rgb(0x121b2e, 0.62f);
+    t.surface = Color::rgb(0x121c30);
+    t.surface_high = Color::rgb(0x1a2742);
+    t.secondary = Color::rgb(0x17233b);
+    t.on_secondary = Color::rgb(0xe2e8f0);
+    t.text = Color::rgb(0xf8fafc);
+    t.text_muted = Color::rgb(0x94a3b8);
     t.primary = Color::rgb(0x22d3ee);
-    t.on_primary = Color::rgb(0x04202c);
+    t.on_primary = Color::rgb(0x041e2a);
     t.accent = Color::rgb(0x22d3ee);
-    t.success = Color::rgb(0x97c459);
-    t.warning = Color::rgb(0xef9f27);
-    t.danger = Color::rgb(0xf09595);
+    t.outline = Color::rgb(0x22334f);
+    t.focus = Color::rgb(0x22d3ee);
+    t.shadow = Color::rgb(0x020617, 0.55f);
+    t.light = Color::rgb(0xffffff, 0.12f);
+    t.success = Color::rgb(0x4ade80);
+    t.warning = Color::rgb(0xfbbf24);
+    t.danger = Color::rgb(0xf87171);
+    t.style = ui::SurfaceStyle::flat;
+    t.solid_surfaces = true;
+    t.border = 1.5f;
+    t.radius = 12.0f;
+    t.radius_card = 18.0f;
+    t.focus_width = 3.0f;
+    t.focus_gap = 3.0f;
     t.sounds = audio::SoundSet::glass;
     return t;
 }
@@ -399,13 +419,16 @@ void View::build()
     form_.clear();
     tabs_.set_tabs(
         {{i18n::tr("PCs")}, {i18n::tr("Games")}, {i18n::tr("Settings")}, {i18n::tr("About")}});
-    tabs_.style.kind = ui::TabKind::pill;
-    tabs_.style.width = ui::TabWidth::fill;
+    tabs_.style.kind = ui::TabKind::underline;
+    tabs_.style.width = ui::TabWidth::fit;
+    tabs_.style.track = false;
+    tabs_.style.thickness = 3.5f;
     tabs_.style.on_page = true;
     tabs_.style.height = 52.0f;
-    tabs_.style.text_size = 25.0f;
-    tabs_.style.padding = 18.0f;
-    tabs_.set_bounds({470.0f, 62.0f, 840.0f, 52.0f});
+    tabs_.style.text_size = 24.0f;
+    tabs_.style.padding = 20.0f;
+    tabs_.style.gap = 8.0f;
+    tabs_.set_bounds({390.0f, 62.0f, 850.0f, 52.0f});
     tabs_.set_active(0, true);
     tabs_.set_focused(false);
 
@@ -475,17 +498,17 @@ void View::build()
     // ---- Games ----
     apps_.style.columns = 4;
     apps_.style.gap_x = 22.0f;
-    apps_.style.gap_y = 26.0f;
+    apps_.style.gap_y = 24.0f;
     apps_.style.card.art_aspect = 2.0f / 3.0f;
     apps_.style.card.text = ui::CardText::below;
-    apps_.style.card.title_size = 24.0f;
+    apps_.style.card.title_size = 25.0f;
     apps_.style.card.subtitle_size = 0.0f;
     apps_.style.card.glow = true;
     apps_.style.card.badge_size = 16.0f;
-    apps_.style.exits.up = true;
+    apps_.style.exits.up = false;
     apps_.style.exits.right = true;
     apps_.style.scroll_thumb = false;
-    apps_.set_bounds({kMargin - 14.0f, 392.0f, kGamesLeftW + 28.0f, 558.0f});
+    apps_.set_bounds({kMargin - 14.0f, 224.0f, kGamesLeftW + 28.0f, 704.0f});
     apps_.art = [this](ui::Canvas &canvas, const Rect &art, float radius, const ui::CardItem &item,
                        float) { draw_app_art(canvas, art, radius, item); };
 
@@ -509,9 +532,9 @@ void View::build()
     no_apps_.style.max_text_width = 620.0f;
     no_apps_.style.title_size = 34.0f;
     no_apps_.style.body_size = 23.0f;
-    no_apps_.set_bounds({kMargin, 276.0f, kGamesLeftW, 650.0f});
+    no_apps_.set_bounds({kMargin, 224.0f, kGamesLeftW, 704.0f});
     loading_apps_.style.kind = ui::SpinnerKind::arc;
-    loading_apps_.set_bounds({kMargin + kGamesLeftW * 0.5f - 30.0f, 470.0f, 60.0f, 60.0f});
+    loading_apps_.set_bounds({kMargin + kGamesLeftW * 0.5f - 30.0f, 480.0f, 60.0f, 60.0f});
 
     language_.set_label(i18n::tr("Language"));
     std::vector<ui::SelectOption> language_options{{i18n::tr("Automatic (console language)")}};
@@ -854,15 +877,8 @@ void View::layout_actions()
         {host_action_rects_[1], host_action_rects_[2], host_action_rects_[3]});
     remove_.set_bounds(host_action_rects_[4]);
 
-    const auto games = ui::flow_layout(
-        {kMargin, 304.0f, kGamesLeftW, 0.0f},
-        {start_.preferred_width(fonts_), stop_.preferred_width(fonts_)}, 60.0f, 18.0f);
-    start_.set_bounds(games[0]);
-    stop_.set_bounds(games[1]);
     net_test_btn_.set_bounds({kQuickPanelX, 756.0f, kQuickPanelW, 148.0f});
-    const float offset = games.back().y - 304.0f;
-    shelf_.set_bounds({kMargin, 376.0f + offset, kGamesLeftW, 32.0f});
-    apps_.set_bounds({kMargin - 14.0f, 392.0f + offset, kGamesLeftW + 28.0f, 558.0f - offset});
+    apps_.set_bounds({kMargin - 14.0f, 224.0f, kGamesLeftW + 28.0f, 704.0f});
 }
 
 Rect View::host_inside() const
@@ -1013,14 +1029,14 @@ void View::sync_games()
     if (count <= 2)
     {
         apps_.style.columns = 2;
-        apps_.style.gap_x = 32.0f;
+        apps_.style.gap_x = 28.0f;
         apps_.style.card.art_aspect = 0.96f;
     }
     else if (count == 3)
     {
         apps_.style.columns = 3;
         apps_.style.gap_x = 26.0f;
-        apps_.style.card.art_aspect = 0.78f;
+        apps_.style.card.art_aspect = 0.68f;
     }
     else if (count <= 16)
     {
@@ -1476,27 +1492,17 @@ void View::apply_ambient(bool snap)
         const moonlight_backend_app_t &app = backend.apps[model_.selected_app()];
         if (const Artwork *art = artwork(app.id))
         {
-            targets[1] = gfx::mix(targets[1], art->palette.dark, 0.5f);
-            targets[2] = gfx::mix(targets[2], art->palette.mid, 0.6f);
-            targets[3] = gfx::mix(targets[3], art->palette.accent, 0.6f);
+            targets[2] = gfx::mix(targets[2], art->palette.mid, 0.35f);
         }
         else
         {
             const std::string title = app.name;
             const bool playnite = contains_ci(title, "playnite");
             const bool desktop = contains_ci(title, "desktop");
-            const Color dark = playnite  ? Color::rgb(0x2e1065)
-                               : desktop ? Color::rgb(0x18181b)
-                                         : Color::rgb(0x0f1f3d);
-            const Color mid = playnite  ? Color::rgb(0x0e7490)
-                              : desktop ? Color::rgb(0x3f3f46)
-                                        : Color::rgb(0x164e63);
-            const Color accent = playnite  ? Color::rgb(0xc026d3)
-                                 : desktop ? Color::rgb(0x22d3ee)
-                                           : Color::rgb(0x38bdf8);
-            targets[1] = gfx::mix(targets[1], dark, 0.45f);
-            targets[2] = gfx::mix(targets[2], mid, 0.45f);
-            targets[3] = gfx::mix(targets[3], accent, 0.42f);
+            const Color mid = playnite  ? Color::rgb(0x1b3a5c)
+                              : desktop ? Color::rgb(0x182538)
+                                        : Color::rgb(0x123254);
+            targets[2] = gfx::mix(targets[2], mid, 0.32f);
         }
     }
     for (int i = 0; i < 4; ++i)
@@ -2261,52 +2267,12 @@ void View::update_games(const InputFrame &input, ui::Feedback &feedback)
         {
             launch(feedback);
         }
-        else if (event == ui::Event::none && apps_.exit() == Direction::up)
-        {
-            set_games_zone(1, feedback);
-        }
         else if (event == ui::Event::none && apps_.exit() == Direction::right)
         {
             quick_focus_ = 0;
             set_games_zone(4, feedback);
         }
         return;
-    }
-    if (input.nav == Direction::down)
-    {
-        set_games_zone(0, feedback);
-    }
-    else if (input.nav == Direction::right && games_zone_ == 1)
-    {
-        if (!stop_.disabled())
-            set_games_zone(2, feedback);
-        else
-        {
-            quick_focus_ = 0;
-            set_games_zone(4, feedback);
-        }
-    }
-    else if (input.nav == Direction::right && games_zone_ == 2)
-    {
-        quick_focus_ = 0;
-        set_games_zone(4, feedback);
-    }
-    else if (input.nav == Direction::left && games_zone_ == 2)
-    {
-        set_games_zone(1, feedback);
-    }
-    else if (games_zone_ == 1)
-    {
-        if (start_.handle(input, feedback) == ui::Event::activated)
-            launch(feedback);
-    }
-    else if (games_zone_ == 2)
-    {
-        if (stop_.handle(input, feedback) == ui::Event::activated)
-        {
-            model_.StopApp();
-            set_games_zone(1, feedback);
-        }
     }
 }
 
@@ -2479,20 +2445,8 @@ void View::draw(Frame &frame) const
     const ui::Theme &theme = theme_;
     frame.backdrop = theme.backdrop;
     frame.backdrop.time = clock_;
-    // Frosted panels need light behind them to blur: slow pools of the page's
-    // two brightest colours drift under the widgets.
     for (int i = 0; i < 4; ++i)
         frame.backdrop.colors[i] = ambient_[i].value();
-    for (int i = 0; i < 4; ++i)
-    {
-        const float phase = clock_ * 0.1f + static_cast<float>(i) * 1.9f;
-        const float cx = 380.0f + static_cast<float>(i) * 400.0f + std::sin(phase) * 140.0f;
-        const float cy = 600.0f + std::cos(phase * 1.3f) * 230.0f;
-        frame.scene.shadow(
-            {cx - 170.0f, cy - 170.0f, 340.0f, 340.0f}, 170.0f, 190.0f,
-            gfx::mix(ambient_[2].value(), ambient_[3].value(), static_cast<float>(i % 2))
-                .with_alpha(0.3f));
-    }
 
     gfx::DrawList &list = frame.overlay;
     ui::Canvas canvas{list, fonts_, frame.glass_texture, clock_};
@@ -2557,26 +2511,81 @@ void View::draw(Frame &frame) const
 void View::draw_header(ui::Canvas &canvas, ui::Painter &paint) const
 {
     gfx::DrawList &list = canvas.list;
-    const Rect plate{kMargin, 62.0f, 52.0f, 52.0f};
+    const ui::Theme &t = theme_;
+    const Rect plate{kMargin, 58.0f, 54.0f, 54.0f};
     if (app_icon_)
-        list.image(app_icon_, plate, {0, 0, 1, 1}, Color::rgb(0xffffff), 10.0f);
+        list.image(app_icon_, plate, {0, 0, 1, 1}, Color::rgb(0xffffff), 12.0f);
     const float title_x = app_icon_ ? kMargin + 70.0f : kMargin;
-    paint.heading("Eclipse", title_x, version_.empty() ? 98.0f : 86.0f, 31.0f, paint.page_text());
+    paint.heading("Eclipse", title_x, version_.empty() ? 98.0f : 86.0f, 33.0f, paint.page_text());
     if (!version_.empty())
-        paint.body(version_, title_x, 111.0f, 20.0f, paint.page_text_muted());
+        paint.body(version_, title_x, 111.0f, 18.0f, paint.page_text_muted());
 
-    // Tabs between the two shoulder buttons that turn them.
-    const ui::GlyphStyle keys = glyphs(paint);
-    const Rect first = tabs_.tab_rect(canvas.fonts, 0);
-    const Rect last = tabs_.tab_rect(canvas.fonts, kScreens - 1);
-    ui::draw_button(list, canvas.fonts, keys, ui::Button::l1,
-                    first.x - 22.0f - ui::button_width(ui::Button::l1, 32.0f), 88.0f, 32.0f);
-    tabs_.draw(canvas);
-    ui::draw_button(list, canvas.fonts, keys, ui::Button::r1, last.x + last.w + 22.0f, 88.0f,
-                    32.0f);
+    if (screen_ == 1)
+    {
+        const moonlight_backend_snapshot_t &backend = model_.backend();
+        const moonlight_config_host_t *host = model_.selected_host();
+        const Busy busy = model_.busy();
+        const WakeState wake = model_.wake_state();
+        const bool valid = model_.backend_valid();
+        const bool ready = host && valid && backend.online && backend.paired;
+        const Color dot = !host                             ? t.text_muted
+                          : wake != WakeState::none         ? t.warning
+                          : !valid || model_.reconnecting() ? t.text_muted
+                          : ready                           ? t.success
+                          : backend.online                  ? t.warning
+                                                            : t.danger;
+        const char *state = busy == Busy::searching    ? i18n::tr("Checking")
+                            : !host                    ? i18n::tr("No PC selected")
+                            : wake != WakeState::none  ? i18n::tr("Checking")
+                            : busy == Busy::stopping   ? i18n::tr("Stopping the app")
+                            : busy == Busy::unpairing  ? i18n::tr("Unpairing")
+                            : busy == Busy::refreshing ? i18n::tr("Checking")
+                            : !valid                   ? i18n::tr("Checking")
+                            : model_.reconnecting()    ? i18n::tr("Reconnecting")
+                            : ready                    ? i18n::tr("Host ready")
+                            : backend.online           ? i18n::tr("Pairing required")
+                                                       : i18n::tr("Not answering");
+        std::string pill_txt;
+        if (host)
+        {
+            const char *name = backend.name[0] ? backend.name
+                               : host->name[0] ? host->name
+                                               : host->address;
+            pill_txt = std::string(name) + "  \xC2\xB7  " + state;
+        }
+        else
+        {
+            pill_txt = state;
+        }
+        constexpr float kMaxPillW = 520.0f;
+        const float text_w = paint.label_width(pill_txt, 19.0f);
+        const float pill_w = std::min(kMaxPillW, text_w + 54.0f);
+        const float pill_x = (kRight - 516.0f) - pill_w;
+        const Rect host_pill{pill_x, 68.0f, pill_w, 40.0f};
+        list.bordered_rect(host_pill, 20.0f, Color::rgb(0x121c30), 1.5f, Color::rgb(0x22334f));
+        list.circle(pill_x + 20.0f, 88.0f, 5.5f, dot);
+        if (ready)
+            list.glow({pill_x + 14.5f, 82.5f, 11.0f, 11.0f}, 5.5f, 8.0f, dot.with_alpha(0.45f));
+        paint.bounded_label(pill_txt, pill_x + 34.0f, 94.5f, 19.0f, t.text, pill_w - 50.0f);
+    }
+    else
+    {
+        // Tabs between the two shoulder buttons that turn them.
+        const ui::GlyphStyle keys = glyphs(paint);
+        const Rect first = tabs_.tab_rect(canvas.fonts, 0);
+        const Rect last = tabs_.tab_rect(canvas.fonts, kScreens - 1);
+        const Rect tb = tabs_.bounds();
+        const float l1_x =
+            std::max(first.x, tb.x) - 22.0f - ui::button_width(ui::Button::l1, 32.0f);
+        const float r1_x = std::min(last.x + last.w, tb.x + tb.w) + 22.0f;
+        ui::draw_button(list, canvas.fonts, keys, ui::Button::l1, l1_x, 88.0f, 32.0f);
+        tabs_.draw(canvas);
+        ui::draw_button(list, canvas.fonts, keys, ui::Button::r1, r1_x, 88.0f, 32.0f);
+    }
 
     profile_.draw(canvas);
     status_.draw(canvas);
+    list.rounded_rect({kMargin, 140.0f, kRight - kMargin, 1.0f}, 0.0f, Color::rgb(0x22334f, 0.75f));
 }
 
 bool View::can_hold_to_exit() const
@@ -2590,6 +2599,7 @@ void View::draw_footer(ui::Canvas &canvas, ui::Painter &paint) const
 {
     gfx::DrawList &list = canvas.list;
     const ui::Theme &t = theme_;
+    list.rounded_rect({kMargin, 964.0f, kRight - kMargin, 1.0f}, 0.0f, Color::rgb(0x22334f, 0.75f));
     const moonlight_backend_snapshot_t &backend = model_.backend();
     const moonlight_config_host_t *host = model_.selected_host();
     const Busy busy = model_.busy();
@@ -2865,8 +2875,8 @@ void View::draw_quick_settings(ui::Canvas &canvas, ui::Painter &paint, bool host
     const moonlight_config_t &config = model_.config();
     const auto prefs = prosperolight::client_preferences();
 
-    paint.label(ui::upper(i18n::tr("Quick settings")), kQuickPanelX, 248.0f, 20.0f,
-                paint.page_text_muted());
+    paint.bounded_label(i18n::tr("Quick settings"), kQuickPanelX, 200.0f, 24.0f,
+                        paint.page_text_muted(), kQuickPanelW);
 
     const auto qpreset = eclipse::detect_quality_preset(config);
     const bool high_load = quality_high_load();
@@ -2912,9 +2922,9 @@ void View::draw_quick_settings(ui::Canvas &canvas, ui::Painter &paint, bool host
          t.text_muted},
     };
 
-    const float start_y = 276.0f;
-    const float card_h = 148.0f;
-    const float gap = 20.0f;
+    const float start_y = 224.0f;
+    const float card_h = 158.0f;
+    const float gap = 24.0f;
     for (int i = 0; i < 4; ++i)
     {
         const float anim = quick_card_anim_[i];
@@ -2924,19 +2934,32 @@ void View::draw_quick_settings(ui::Canvas &canvas, ui::Painter &paint, bool host
                      kQuickPanelW + expand * 2.0f, card_h + expand};
         if (anim > 0.01f)
             paint.halo(r, 18.0f, 16.0f * anim, t.primary.with_alpha(0.32f * anim));
-        const Color fill = gfx::mix(Color::rgb(0x131d31, 0.88f), Color::rgb(0x1a2a47, 0.96f), anim);
-        const Color edge = gfx::mix(Color::rgb(0x24344d, 0.85f), t.primary, anim);
+        const Color fill = gfx::mix(Color::rgb(0x121c30), Color::rgb(0x182742), anim);
+        const Color edge = gfx::mix(Color::rgb(0x22334f), t.primary, anim);
         list.bordered_rect(r, 18.0f, fill, 1.5f + 1.5f * anim, edge);
+        if (anim > 0.01f)
+        {
+            list.rounded_rect({r.x + 10.0f, r.y + 22.0f, 4.0f, r.h - 44.0f}, 2.0f,
+                              t.primary.with_alpha(anim));
+        }
 
-        const float pad_x = r.x + 24.0f;
-        paint.heading(cards[i].title, pad_x, r.y + 52.0f, 28.0f, t.text);
+        const float pad_x = r.x + 26.0f;
+        float badge_space = 0.0f;
         if (cards[i].badge && cards[i].badge[0])
         {
-            paint.label(cards[i].badge, r.x + r.w - 24.0f, r.y + 50.0f, 18.0f, cards[i].badge_color,
-                        gfx::Align::right);
+            const float bw = std::min(210.0f, paint.label_width(cards[i].badge, 17.0f) + 28.0f);
+            const float bx = r.x + r.w - 22.0f - bw;
+            const Rect badge_rect{bx, r.y + 30.0f, bw, 32.0f};
+            list.bordered_rect(badge_rect, 16.0f, cards[i].badge_color.with_alpha(0.14f), 1.5f,
+                               cards[i].badge_color.with_alpha(0.55f));
+            paint.bounded_label(cards[i].badge, bx + bw * 0.5f, r.y + 52.0f, 17.0f,
+                                cards[i].badge_color, bw - 18.0f, gfx::Align::center);
+            badge_space = bw + 16.0f;
         }
-        paint.bounded_body(cards[i].value, pad_x, r.y + 98.0f, 22.0f, cards[i].value_color,
-                           r.w - 48.0f);
+        paint.bounded_heading(cards[i].title, pad_x, r.y + 56.0f, 28.0f, t.text,
+                              r.w - 48.0f - badge_space);
+        paint.bounded_body(cards[i].value, pad_x, r.y + 106.0f, 22.0f, cards[i].value_color,
+                           r.w - 50.0f);
     }
 }
 
@@ -2945,14 +2968,12 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
     gfx::DrawList &list = canvas.list;
     const ui::Theme &t = theme_;
     const moonlight_backend_snapshot_t &backend = model_.backend();
-    const moonlight_config_t &config = model_.config();
     const moonlight_config_host_t *host = model_.selected_host();
-    const Color ink = paint.page_text();
     const Color quiet = paint.page_text_muted();
 
     if (apps_.items().empty())
     {
-        paint.heading(i18n::tr("Games"), kMargin - 2.0f, 212.0f, 52.0f, ink);
+        paint.label(i18n::tr("Games"), kMargin, 200.0f, 24.0f, quiet);
         const bool waiting = host && (!model_.backend_valid() || model_.busy() == Busy::refreshing);
         if (waiting)
         {
@@ -2999,40 +3020,27 @@ void View::draw_games(ui::Canvas &canvas, ui::Painter &paint) const
         return;
     }
 
-    const moonlight_backend_app_t &app =
-        backend.apps[std::min(model_.selected_app(), backend.app_count - 1)];
-    const bool running = backend.current_app_id == app.id;
-    const float pc_w = paint.label(ui::upper(backend.name), kMargin, 184.0f, 20.0f,
-                                   gfx::mix(t.primary, ink, 0.25f));
-    const bool offline = !backend.online;
-    const Color state = offline ? t.text_muted : running ? t.success : quiet;
-    list.circle(kMargin + pc_w + 26.0f, 177.0f, 6.0f, state);
-    paint.label(offline   ? (model_.reconnecting() ? i18n::tr("Reconnecting")
-                                                   : i18n::tr("The PC is not answering"))
-                : running ? i18n::tr("Running")
-                          : i18n::tr("Ready to start"),
-                kMargin + pc_w + 42.0f, 184.0f, 19.0f, running && !offline ? t.success : quiet);
-
-    const float title_w = paint.bounded_heading(app.name, kMargin - 3.0f, 242.0f, 54.0f, ink,
-                                                running ? 840.0f : kGamesLeftW);
-    if (running)
+    paint.label(i18n::tr("Games"), kMargin, 200.0f, 24.0f, quiet);
+    if (backend.current_app_id != 0)
     {
-        const float pill_x = kMargin + std::min(title_w, 840.0f) + 22.0f;
-        const char *run_txt = i18n::tr("Running");
-        const float pill_w = paint.label_width(run_txt, 17.0f) + 28.0f;
-        list.bordered_rect({pill_x, 206.0f, pill_w, 34.0f}, 17.0f, t.success.with_alpha(0.18f),
-                           1.5f, t.success.with_alpha(0.75f));
-        paint.label(run_txt, pill_x + pill_w * 0.5f, 229.0f, 17.0f, t.success, gfx::Align::center);
+        const char *running_name = i18n::tr("An app");
+        for (unsigned i = 0; i < backend.app_count; ++i)
+        {
+            if (backend.apps[i].id == backend.current_app_id && backend.apps[i].name[0])
+            {
+                running_name = backend.apps[i].name;
+                break;
+            }
+        }
+        const std::string pill_txt = std::string(running_name) + " \xC2\xB7 " + i18n::tr("Running");
+        const float pill_w = std::min(560.0f, paint.label_width(pill_txt, 17.0f) + 46.0f);
+        const float pill_x = kMargin + kGamesLeftW - pill_w;
+        list.bordered_rect({pill_x, 172.0f, pill_w, 36.0f}, 18.0f, t.success.with_alpha(0.16f),
+                           1.5f, t.success.with_alpha(0.65f));
+        list.circle(pill_x + 18.0f, 190.0f, 5.0f, t.success);
+        paint.bounded_label(pill_txt, pill_x + 32.0f, 196.0f, 17.0f, t.success, pill_w - 46.0f);
     }
 
-    char text[512];
-    std::snprintf(text, sizeof(text),
-                  i18n::tr("%s   \xC2\xB7   %u FPS   \xC2\xB7   %s   \xC2\xB7   %u Mbps"),
-                  resolution_name(config.stream_resolution), config.stream_fps, codec_name(config),
-                  config.bitrate_mbps);
-    paint.bounded_body(text, kMargin, 282.0f, 21.0f, quiet, kGamesLeftW);
-    start_.draw(canvas);
-    stop_.draw(canvas);
     apps_.draw(canvas);
     draw_quick_settings(canvas, paint, backend.online && host != nullptr);
 }
