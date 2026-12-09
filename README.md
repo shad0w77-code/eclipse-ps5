@@ -66,6 +66,8 @@ Na [página de Releases](https://github.com/shad0w77-code/eclipse-ps5/releases/l
 | `Touchpad (clique) + Quadrado` | Alternar entre controle e modo mouse |
 | `Touchpad (clique) + Triângulo` | Abrir/fechar teclado na tela |
 
+**[Guia completo de uso →](docs/USER_GUIDE.md)** — instalação, pareamento, controles, configurações avançadas e solução de problemas.
+
 ## Compilação (CI e Linux/WSL)
 
 - **GitHub Actions:** todo build taggeado em `.github/workflows/tooling.yml` executa a suíte de lint/testes e gera automaticamente `PPSA99770.pkg` (via `ps5-pkgkit`), `PPSA99770.zip` e `SHA256SUMS`.
