@@ -7,6 +7,7 @@
 
 #include "app_storage.hpp"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -24,7 +25,7 @@ struct HiddenAppsEntry
 inline std::vector<HiddenAppsEntry> &hidden_apps_cache(std::string &loaded_path)
 {
     static std::vector<HiddenAppsEntry> cache;
-    const std::string path = prosperolight::storage::setting_file("eclipse-hidden-apps.txt");
+    const std::string path = ::storage::setting_file("eclipse-hidden-apps.txt");
     if (loaded_path == path)
         return cache;
     loaded_path = path;
@@ -59,7 +60,7 @@ inline std::vector<HiddenAppsEntry> &hidden_apps()
 
 inline bool save_hidden_apps(const std::vector<HiddenAppsEntry> &entries)
 {
-    const std::string path = prosperolight::storage::setting_file("eclipse-hidden-apps.txt");
+    const std::string path = ::storage::setting_file("eclipse-hidden-apps.txt");
     const std::string tmp = path + ".tmp";
     FILE *f = std::fopen(tmp.c_str(), "wb");
     if (!f)
