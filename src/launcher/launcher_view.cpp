@@ -2149,8 +2149,7 @@ void View::draw_header(ui::Canvas &canvas, ui::Painter &paint) const
     if (app_icon_)
         list.image(app_icon_, plate, {0, 0, 1, 1}, Color::rgb(0xffffff), 10.0f);
     const float title_x = app_icon_ ? kMargin + 70.0f : kMargin;
-    paint.heading("Eclipse", title_x, version_.empty() ? 98.0f : 86.0f, 31.0f,
-                  paint.page_text());
+    paint.heading("Eclipse", title_x, version_.empty() ? 98.0f : 86.0f, 31.0f, paint.page_text());
     if (!version_.empty())
         paint.body(version_, title_x, 111.0f, 20.0f, paint.page_text_muted());
 
