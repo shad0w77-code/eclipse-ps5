@@ -13,7 +13,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TITLE = "PPSA99002"
+TITLE = "PPSA99770"
 LAPY = ROOT / ".deps/ps5-lapy-bootstrap-57fcc19"
 PS5LOG = ROOT / ".deps/lapy-ps5log-1ae1f918"
 SDK = ROOT / ".deps/lapy-ps5-payload-sdk-v0.42"

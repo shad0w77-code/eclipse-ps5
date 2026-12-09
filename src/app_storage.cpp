@@ -27,12 +27,12 @@ namespace
 {
 
 // Must match sce_sys/param.json.
-constexpr char kTitleId[] = "PPSA99002";
-constexpr char kDataDir[] = "/data/prosperolight";
-constexpr char kInstallDir[] = "/data/homebrew/PPSA99002";
+constexpr char kTitleId[] = "PPSA99770";
+constexpr char kDataDir[] = "/data/eclipse";
+constexpr char kInstallDir[] = "/data/homebrew/PPSA99770";
 // The title's sandbox, seen from the console's own root.
-constexpr char kSandboxApp[] = "/mnt/sandbox/PPSA99002_000/app0";
-constexpr char kSandboxData[] = "/mnt/sandbox/PPSA99002_000/download0";
+constexpr char kSandboxApp[] = "/mnt/sandbox/PPSA99770_000/app0";
+constexpr char kSandboxData[] = "/mnt/sandbox/PPSA99770_000/download0";
 // Compiled shaders belong to one version of the OpenGL runtime (tools/fetch-opengl-sdk.sh).
 constexpr char kShaderCache[] = "opengl-1.0.4";
 constexpr char kLogName[] = "prosperolight-launcher.log";

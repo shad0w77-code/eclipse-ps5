@@ -194,21 +194,21 @@ ui::Theme moonlight_theme()
 {
     ui::Theme t = theme_by_id("acrylic");
     t.id = "moonlight";
-    t.name = "Moonlight";
+    t.name = "Eclipse";
     t.family = i18n::tr("Frosted glass");
     t.summary = i18n::tr("ProsperoLight's night blue under frosted panels");
-    t.backdrop.colors[0] = Color::rgb(0x030816);
-    t.backdrop.colors[1] = Color::rgb(0x0a1a4a);
-    t.backdrop.colors[2] = Color::rgb(0x1f5fd0);
-    t.backdrop.colors[3] = Color::rgb(0x1fa6b8);
-    t.page = Color::rgb(0x081029);
-    t.surface = Color::rgb(0x0e1a42, 0.5f);
-    t.primary = Color::rgb(0x8fd3ff);
-    t.on_primary = Color::rgb(0x03203a);
-    t.accent = Color::rgb(0x8fd3ff);
-    t.success = Color::rgb(0x5fe0a6);
-    t.warning = Color::rgb(0xf6c86b);
-    t.danger = Color::rgb(0xff6b7a);
+    t.backdrop.colors[0] = Color::rgb(0x060b16);
+    t.backdrop.colors[1] = Color::rgb(0x0b1220);
+    t.backdrop.colors[2] = Color::rgb(0x0891b2);
+    t.backdrop.colors[3] = Color::rgb(0x22d3ee);
+    t.page = Color::rgb(0x0b1220);
+    t.surface = Color::rgb(0x121b2e, 0.62f);
+    t.primary = Color::rgb(0x22d3ee);
+    t.on_primary = Color::rgb(0x04202c);
+    t.accent = Color::rgb(0x22d3ee);
+    t.success = Color::rgb(0x97c459);
+    t.warning = Color::rgb(0xef9f27);
+    t.danger = Color::rgb(0xf09595);
     t.sounds = audio::SoundSet::glass;
     return t;
 }
@@ -2149,7 +2149,7 @@ void View::draw_header(ui::Canvas &canvas, ui::Painter &paint) const
     if (app_icon_)
         list.image(app_icon_, plate, {0, 0, 1, 1}, Color::rgb(0xffffff), 10.0f);
     const float title_x = app_icon_ ? kMargin + 70.0f : kMargin;
-    paint.heading("ProsperoLight", title_x, version_.empty() ? 98.0f : 86.0f, 31.0f,
+    paint.heading("Eclipse", title_x, version_.empty() ? 98.0f : 86.0f, 31.0f,
                   paint.page_text());
     if (!version_.empty())
         paint.body(version_, title_x, 111.0f, 20.0f, paint.page_text_muted());

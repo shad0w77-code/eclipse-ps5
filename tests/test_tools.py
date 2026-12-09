@@ -361,7 +361,7 @@ fi
         # The paths name this title; privileged work stays in upstream Lapy.
         self.assertIn(f'kTitleId[] = "{title}"', storage)
         self.assertIn(f'kInstallDir[] = "/data/homebrew/{title}"', storage)
-        self.assertIn('kDataDir[] = "/data/prosperolight"', storage)
+        self.assertIn('kDataDir[] = "/data/eclipse"', storage)
         # What the sandbox kept is read before the process leaves it, and the
         # log opens once its folder is known.
         initialize = storage[storage.index("void storage::Initialize()") :]

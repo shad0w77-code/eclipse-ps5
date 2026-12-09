@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.000.000
+
+Lançamento inicial do **Eclipse PS5** (`PPSA99770`), baseado no [ProsperoLight](https://github.com/BlackBearRevived/ProsperoLight) (`1.000.280`).
+
+### Adicionado e alterado
+
+- **Identidade própria para PS5:** `Title ID` dedicado (`PPSA99770`), pasta de dados `/data/eclipse`, novo ícone, banner/artes de apresentação e tema visual escuro com destaque em ciano (`#0B1220` / `#22D3EE`).
+- **Build otimizado em `.pkg` e `.zip`:** empacotamento nativo com `FEC_SIMD=1`, `OPUS_SIMD=1`, `PERFORMANCE_DETAIL=1`, `FLIP_POLL_US=200`, `INPUT_POLL_US=2000` e `VIDEO_SLICES_PER_FRAME=8`, gerando `PPSA99770.pkg` (FPKG via `ps5-pkgkit`) e `PPSA99770.zip`.
+- **Base herdada:** decodificação por hardware H.264/HEVC (HDR10) via `VideoDec2` e `AGC`, até 4K 120 Hz, VRR (`Paced+VRR`), PyroWave, áudio Opus estéreo / 5.1, DualSense nativo (hápticos e gatilhos adaptativos) e Wake-on-LAN.
+
 ## Unreleased
 
 ### Streaming

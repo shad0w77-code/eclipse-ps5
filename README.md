@@ -1,147 +1,83 @@
 <p align="center">
-  <img src="sce_sys/icon0.png" width="128" alt="ProsperoLight icon">
+  <img src="sce_sys/icon0.png" width="128" alt="Eclipse PS5" />
 </p>
 
-<h1 align="center">ProsperoLight</h1>
+<h1 align="center">Eclipse PS5</h1>
 
 <p align="center">
-  <strong>Moonlight game streaming, natively on PlayStation 5.</strong><br>
-  Stream games and your desktop from a Sunshine-compatible PC to a homebrew-enabled PS5.
-</p>
-
-<p align="center">
-  <a href="https://github.com/BlackBearRevived/ProsperoLight/releases"><img src="https://img.shields.io/github/v/release/BlackBearRevived/ProsperoLight?include_prereleases&label=release" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platform-PS5%20homebrew-003791" alt="PS5 homebrew">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="GPL-3.0-or-later"></a>
-<br>
-  <a href="https://discord.gg/xermTyfngt"><img src="https://dcbadge.limes.pink/api/server/https://discord.gg/xermTyfngt" alt="Discord server"></a>
+  <strong>Streaming nativo de jogos do PC para o PlayStation 5 desbloqueado (até 4K 120 Hz, HEVC, VRR e DualSense)</strong>
 </p>
 
 <p align="center">
-  <img src="docs/images/prosperolight.png" alt="ProsperoLight launcher showing a paired PC">
+  <a href="https://github.com/shad0w77-code/eclipse-ps5/releases/latest">
+    <img src="https://img.shields.io/github/v/release/shad0w77-code/eclipse-ps5?color=22D3EE&label=release&style=flat-square" alt="Release" />
+  </a>
+  <img src="https://img.shields.io/badge/plataforma-PS5%20Homebrew%20(PPSA99770)-0B1220?style=flat-square" alt="PS5 Homebrew" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0--or--later-97C459?style=flat-square" alt="Licença GPL-3.0-or-later" />
+  </a>
 </p>
 
-Upgrading from 1.000.200? Pair each saved PC once to confirm its certificate. See the [1.000.280 release notes](https://github.com/BlackBearRevived/ProsperoLight/releases/tag/1.000.280) for the new Output resolution setting and PyroWave at 120 Hz on package installations.
+---
 
-## Project foundation
+## Sobre o Eclipse PS5
+
+O **Eclipse PS5** é a edição nativa para **PlayStation 5 com jailbreak** da família Eclipse (irmão do [Eclipse para Android e Android TV](https://github.com/shad0w77-code/eclipse)), construído sobre o excelente projeto open-source [ProsperoLight](https://github.com/BlackBearRevived/ProsperoLight) (GPL-3.0-or-later).
+
+Ele roda **nativamente no sistema do PS5** (`Title ID: PPSA99770`) — sem modo de retrocompatibilidade de PS4 — aproveitando decodificação por hardware do console, saída de vídeo até 120 Hz com VRR e recursos exclusivos do DualSense.
+
+## Principais recursos
+
+- **Vídeo nativo de PS5:** decodificação por hardware **H.264** e **HEVC** (incluindo HDR10) via `VideoDec2` e `AGC`, com streaming em **1080p**, **1440p** e **4K**.
+- **Alta taxa de quadros e VRR:** modos `30`, `60`, `90`, `120 FPS` (ou personalizado `30–120 FPS`), *frame pacing* configurável e suporte a **VRR (`Paced+VRR`)**.
+- **PyroWave (opcional):** decodificador Vulkan em GPU com perfis SDR/HDR e `4:4:4` para hosts compatíveis.
+- **DualSense completo:** até 4 controles DualSense com vibração háptica, gatilhos adaptativos, teclado virtual, modo mouse no controle e suporte a teclado/mouse USB.
+- **Áudio:** saída Opus estéreo ou **5.1 surround** (48 kHz).
+- **Visual Eclipse:** identidade própria (`PPSA99770`), tema escuro com destaque em ciano (`#0B1220` / `#22D3EE`) e dados salvos em `/data/eclipse` sem conflitar com outros clientes.
+- **Wake-on-LAN:** acorde o seu PC pela rede local diretamente pela tela de computadores.
+
+## Como instalar no PS5
 
 > [!IMPORTANT]
-> ProsperoLight is built on the [PS5 Native App Boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate). Its launcher uses [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) for menus, buttons and dialogs, and [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) to render them with OpenGL on PS5.
->
-> ProsperoLight uses [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c) to receive video and audio from Sunshine-compatible hosts and send controller input back to the PC.
-> The bundled helper from [PS5 Lapy Bootstrap](https://github.com/BlackBearRevived/ps5-lapy-bootstrap) lets ProsperoLight store settings and pairing data in `/data/prosperolight` on supported consoles.
+> Requer um PS5 com ambiente homebrew compatível já ativo (como **etaHEN** + **itemzflow** / **Package Installer**). Este projeto não inclui nem executa jailbreak.
 
-## Features
+Na [página de Releases](https://github.com/shad0w77-code/eclipse-ps5/releases/latest) estão disponíveis dois formatos (instale **apenas um** deles, pois ambos registram o `Title ID` `PPSA99770`):
 
-- **Native PS5 video:** hardware-accelerated H.264 and HEVC (including HDR10) through VideoDec2 and AGC, with 1080p, 1440p and 4K stream options.
-- **High-refresh streaming:** 30, 60, 90 and 120 FPS presets, plus Custom 30–120 FPS. Actual performance depends on codec, bitrate and hardware.
-- **Frame pacing and VRR:** Unpaced, fixed-refresh Paced and adaptive Paced+VRR modes. Current source builds include Low Latency, Balanced and Smooth VRR timing profiles and low-FPS frame repetition.
-- **PyroWave:** an optional Vulkan GPU decoder with SDR/HDR and 4:2:0/4:4:4 profiles, requiring a compatible Vibepollo/Vibeshine host.
-- **Controllers and input:** up to four DualSense controllers, supported haptics/adaptive triggers, USB keyboard and mouse, plus on-screen keyboard and controller-driven mouse mode.
-- **Audio:** selectable stereo or 5.1-channel Opus playback.
-- **A console-first launcher:** automatic LAN discovery, multiple saved PCs, application artwork, persistent settings, and a UI available in 31 languages.
-- **Wake an offline PC:** after pairing with Sunshine and refreshing once while the PC is awake, its MAC is remembered; an offline PC with that MAC offers an explicit IPv4 **Wake PC** action. Packet emission and the PC coming online are reported separately.
-- **Updates and diagnostics:** in-app update support for compatible folder installations, performance overlay, and optional timing/log capture.
+### Opção 1 — Instalar via `.pkg` (FPKG)
+1. Baixe o arquivo **`PPSA99770.pkg`** na [última Release](https://github.com/shad0w77-code/eclipse-ps5/releases/latest).
+2. Copie o `.pkg` para um pendrive (exFAT) ou envie via FTP para o PS5.
+3. Instale normalmente pelo **Package Installer** (ou menu de Debug/etaHEN) do console.
 
-## Get started
+### Opção 2 — Instalar via pasta homebrew (`.zip`)
+1. Baixe e extraia o **`PPSA99770.zip`**.
+2. Copie a pasta completa `PPSA99770/` para **`/data/homebrew/PPSA99770/`** no PS5 via FTP.
+3. Atualize a lista de títulos no **itemzflow** / **Homebrew Launcher**.
 
-1. **Prepare your PS5.** You need a console with a compatible homebrew environment and title loader already configured. ProsperoLight does not install or provide an exploit.
-2. **Install ProsperoLight.** Get `PPSA99002.zip` from [Releases](https://github.com/BlackBearRevived/ProsperoLight/releases), extract it, and copy the complete `PPSA99002/` folder to `/data/homebrew/`. Close the app before replacing an older installation; refresh your homebrew loader's title registration.
-3. **Start Sunshine** (or a compatible host) on your PC. A wired local network is strongly recommended.
-4. **Pair and play.** Open ProsperoLight, select a discovered PC or add its address, and enter the pairing PIN in your host's web interface. Open **Games** and choose an app or Desktop.
+### Conectando ao PC
+1. No PC Windows, deixe o [Apollo](https://github.com/ClassicOldSong/Apollo) ou [Sunshine](https://github.com/LizardByte/Sunshine) rodando na mesma rede (cabo Ethernet recomendado para 4K 120 Hz).
+2. Abra o **Eclipse** no PS5, selecione seu PC (ou adicione o IP manualmente) e digite o **PIN** exibido no console na interface web do Apollo/Sunshine.
 
-Press **Touchpad + L1** to end the stream and return to the launcher. Pairings and settings normally remain in `/data/prosperolight` when updating the app.
+## Atalhos durante o streaming
 
-**[Full user guide →](docs/USER_GUIDE.md)** — installation, pairing, updates, controllers, settings and saved data.
+| Combinação no DualSense | Ação |
+| :---: | :--- |
+| `Touchpad (clique) + L1` | Encerrar transmissão e voltar ao menu |
+| `Touchpad (clique) + R1` | Mostrar/ocultar overlay de desempenho |
+| `Touchpad (clique) + Quadrado` | Alternar entre controle e modo mouse |
+| `Touchpad (clique) + Triângulo` | Abrir/fechar teclado na tela |
 
-## Controls
+## Compilação (CI e Linux/WSL)
 
-| During streaming | Action |
-| --- | --- |
-| ![Touchpad](docs/images/buttons/touchpad.svg) + ![L1](docs/images/buttons/l1.svg) | Return to ProsperoLight |
-| ![Touchpad](docs/images/buttons/touchpad.svg) + ![R1](docs/images/buttons/r1.svg) | Toggle performance overlay |
-| ![Touchpad](docs/images/buttons/touchpad.svg) + ![Square](docs/images/buttons/square.svg) | Toggle controller/mouse mode |
-| ![Touchpad](docs/images/buttons/touchpad.svg) + ![Triangle](docs/images/buttons/triangle.svg) | Open/close the on-screen keyboard |
+- **GitHub Actions:** todo build taggeado em `.github/workflows/tooling.yml` executa a suíte de lint/testes e gera automaticamente `PPSA99770.pkg` (via `ps5-pkgkit`), `PPSA99770.zip` e `SHA256SUMS`.
+- **Localmente (Linux ou WSL2 Ubuntu):**
+  ```bash
+  git submodule update --init --recursive
+  make host-deps
+  make app
+  ```
 
-Touchpad means pressing the touchpad **until it clicks**. See the [complete controls reference](docs/USER_GUIDE.md#controls), including the host Back/Guide shortcuts and multi-controller behavior.
+## Créditos e Licença
 
-## Video quality and compatibility
-
-### Bitrate limits
-
-**H.264/HEVC decoding and PyroWave have different performance characteristics.** In measured native 4K HEVC sessions, bitrates above roughly 80 Mbps at 120 FPS can exceed the PS5 decoder's real-time budget. Increasing bitrate is not always an improvement. PyroWave has different host and network requirements.
-
-### VRR and frame timing
-
-VRR support depends on the console, firmware, TV and actual output mode; a successful VideoOut API call does **not** prove physical HDMI VRR or a particular latency improvement. For a starting point, try a wired network, native HEVC, and conservative bitrate before experimenting with higher refresh rates.
-
-**[Performance and video guide →](docs/PERFORMANCE_GUIDE.md)** — codec selection, measured bitrate limits, pacing modes and VRR caveats.
-
-## Documentation
-
-| For                | Start here                                                                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Players**        | [User guide](docs/USER_GUIDE.md) · [Performance guide](docs/PERFORMANCE_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)                         |
-| **Advanced users** | [PyroWave](docs/PYROWAVE.md) · [DualSense](docs/DUALSENSE.md) · [Frame pacing tests](docs/PACING_TEST_MATRIX.md) · [Home-screen forwarders](docs/FORWARDER.md)                                       |
-| **Developers**     | [Getting started](docs/GETTING_STARTED.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md)      |
-| **Maintainers**    | [Configuration](docs/CONFIGURATION.md) · [Validation](docs/VALIDATION.md) · [Release packaging](docs/RELEASE_ZIP.md) · [Contributing](CONTRIBUTING.md) |
-| **Project**        | [Changelog](CHANGELOG.md) · [Roadmap / ideas](docs/ROADMAP.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)                                         |
-
-## Build from source
-
-See [Getting started](docs/GETTING_STARTED.md) for Linux/WSL prerequisites and reproducible dependencies. Once set up:
-
-```bash
-git submodule update --init --recursive
-make doctor
-make check
-```
-
-The build produces a complete `dist/PPSA99002/` app directory. For the safe FTP deployment workflow, see [Deployment](docs/DEPLOYMENT.md).
-
-## Support and contributions
-
-Found a bug? [Open an issue](https://github.com/BlackBearRevived/ProsperoLight/issues) with your PS5 firmware, host version, codec/settings and reproduction steps. For stream problems, enable **Diagnostic logs** and attach relevant logs after reviewing [Troubleshooting](docs/TROUBLESHOOTING.md). Logs can contain local host addresses and app names; review them before sharing.
-
-Contributions and testing across different TVs, firmwares and network setups are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-> [!IMPORTANT]
-> This is an independent homebrew project, not an official Sony, Moonlight or Sunshine product. It requires a compatible homebrew-enabled console and includes no exploits, proprietary Sony SDK, firmware, keys or game assets. Use at your own risk and only with hardware and content you are entitled to use.
-
-## Credits
-
-ProsperoLight’s creator and current maintainer is BlackBearReloaded ([@BlackBearRevived](https://github.com/BlackBearRevived)).
-
-### Thanks to our contributors
-
-- **[Nikita Dybov](https://github.com/LedyBacer)**: PyroWave, extended DualSense support and waveform haptics, frame pacing, VRR and 120 Hz output, localization, per-PC settings, decoder recovery and the Test Lab.
-- **[KrisEnigma](https://github.com/KrisEnigma)**: V-Sync frame submission, the six-picture decoder slot, punktfunk PyroWave support and JPEG/WebP box art.
-- **[Marcelo Cerqueira Jr.](https://github.com/jmarcelocjr)**: native decoder keyframe recovery, split-slice handling and the moonlight-common-c update.
-- **[Brian Valente](https://github.com/BrianValente)**: native adaptive trigger effects.
-- **[anthonymelendez650](https://github.com/anthonymelendez650)**: Wake-on-LAN for offline PCs.
-
-And thanks to everyone who has tested builds, reported issues and shared feedback.
-
-Built with the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) by John Törnblom (ps5-payload-dev).
-Third-party components, authors and licenses are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-## License
-
-Copyright © 2026 BlackBearReloaded and respective contributors. Licensed under GPL-3.0-or-later; see [LICENSE](LICENSE). The repository transfer does not alter existing copyright or license notices. Third-party components keep their own licenses. Binary releases are built from the tagged source in this repository.
-
-## Disclaimer
-
-- **No affiliation.** This is an independent homebrew project. It is not
-affiliated with, endorsed by, or sponsored by Sony Interactive Entertainment.
-"PlayStation", "PS5" and related marks are trademarks of Sony Interactive
-Entertainment Inc. This project is not affiliated with or endorsed by the Moonlight or Sunshine projects.
-- **No proprietary material.** No Sony SDK, firmware, encryption keys or
-decrypted system modules are included.
-- **No warranty.** This project is provided "as is", without warranty of any
-kind, to the extent permitted by law. See sections 15 and 16 of the GPL.
-- **Use at your own risk.** Running homebrew requires a modified console, which
-may void its warranty, breach the platform's terms of service, or cause data
-loss.
-- **Legal use only.** Use it only with hardware, accounts and content you own.
-This project does not support or enable piracy.
+- Baseado diretamente no [ProsperoLight](https://github.com/BlackBearRevived/ProsperoLight) criado por **BlackBearReloaded** e colaboradores (Nikita Dybov, KrisEnigma, Marcelo Cerqueira Jr., Brian Valente, anthonymelendez650).
+- Utiliza [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c), [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk), [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui), [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) e [ps5-lapy-bootstrap](https://github.com/BlackBearRevived/ps5-lapy-bootstrap).
+- Licenciado sob **GPL-3.0-or-later** — veja [LICENSE](LICENSE) e [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
