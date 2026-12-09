@@ -472,9 +472,11 @@ void View::build()
     open_games_.style.role = ui::ButtonRole::primary;
     open_games_.glyph = ui::Button::cross;
     open_games_.style.justify = ui::ButtonJustify::between;
+    open_games_.style.padding = 18.0f;
 
     host_actions_.set_items(
         {{i18n::tr("Change port")}, {i18n::tr("Unpair")}, {i18n::tr("PC settings")}});
+    host_actions_.style.padding = 16.0f;
     host_actions_.style.exits.left = true;
     host_actions_.style.exits.right = true;
 
@@ -483,6 +485,7 @@ void View::build()
     remove_.style.variant = ui::HoldVariant::fill;
     remove_.style.role = ui::ButtonRole::secondary;
     remove_.style.size = ui::ButtonSize::medium;
+    remove_.style.padding = 16.0f;
 
     empty_.title = i18n::tr("No PCs yet");
     empty_.body = i18n::tr("Start Sunshine on a PC on this network and it appears here, "
@@ -871,7 +874,7 @@ void View::layout_actions()
     host_panel_bounds_ = kHostPanel;
     const Rect inside = host_inside();
     const float row = inside.y + inside.h - 64.0f;
-    host_action_rects_ = ui::flow_layout({inside.x, row, inside.w, 0.0f}, widths, 64.0f, 12.0f);
+    host_action_rects_ = ui::flow_layout({inside.x, row, inside.w, 0.0f}, widths, 64.0f, 10.0f);
     host_panel_bounds_.h += host_action_rects_.back().y - row;
     host_details_.set_bounds({inside.x, inside.y + 78.0f, inside.w, 300.0f});
     open_games_.set_bounds(host_action_rects_[0]);
