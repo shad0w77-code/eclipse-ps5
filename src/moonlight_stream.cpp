@@ -4588,15 +4588,54 @@ static void ps5_controller_set_mouse_mode(ps5_controller_state_t *state, int ena
     (void)lan_http_report_text(notification.message);
 }
 
-static int ps5_send_windows_key(uint16_t virtual_key, int shifted)
+static int ps5_send_windows_key(uint16_t virtual_key, int modifiers)
 {
     const short key = (short)(0x8000u | virtual_key);
-    const char modifiers = shifted ? MODIFIER_SHIFT : 0;
-    int result = LiSendKeyboardEvent(key, KEY_ACTION_DOWN, modifiers);
+    const short lctrl = (short)(0x8000u | 0xA2u);
+    const short lalt = (short)(0x8000u | 0xA4u);
+    const short lshift = (short)(0x8000u | 0xA0u);
+    const bool use_ctrl = (modifiers & MOONLIGHT_KBD_MOD_CTRL) != 0;
+    const bool use_alt = (modifiers & MOONLIGHT_KBD_MOD_ALT) != 0;
+    const bool use_shift = (modifiers & MOONLIGHT_KBD_MOD_SHIFT) != 0;
+    char mod_flags = 0;
 
+    if (use_shift)
+        mod_flags |= MODIFIER_SHIFT;
+    if (use_ctrl)
+        mod_flags |= MODIFIER_CTRL;
+    if (use_alt)
+        mod_flags |= MODIFIER_ALT;
+
+    int result = 0;
+    if (use_ctrl && result == 0)
+        result = LiSendKeyboardEvent(lctrl, KEY_ACTION_DOWN, MODIFIER_CTRL);
+    if (use_alt && result == 0)
+        result = LiSendKeyboardEvent(lalt, KEY_ACTION_DOWN,
+                                     (char)(MODIFIER_ALT | (use_ctrl ? MODIFIER_CTRL : 0)));
+    if (use_shift && result == 0)
+        result = LiSendKeyboardEvent(lshift, KEY_ACTION_DOWN, mod_flags);
     if (result == 0)
-        result = LiSendKeyboardEvent(key, KEY_ACTION_UP, modifiers);
+        result = LiSendKeyboardEvent(key, KEY_ACTION_DOWN, mod_flags);
+    if (result == 0)
+        result = LiSendKeyboardEvent(key, KEY_ACTION_UP, mod_flags);
+    if (use_shift)
+        (void)LiSendKeyboardEvent(lshift, KEY_ACTION_UP, (char)(mod_flags & ~MODIFIER_SHIFT));
+    if (use_alt)
+        (void)LiSendKeyboardEvent(lalt, KEY_ACTION_UP, use_ctrl ? MODIFIER_CTRL : 0);
+    if (use_ctrl)
+        (void)LiSendKeyboardEvent(lctrl, KEY_ACTION_UP, 0);
     return result;
+}
+
+static void ps5_send_alt_f4(void)
+{
+    const short lalt = (short)(0x8000u | 0xA4u);
+    const short f4 = (short)(0x8000u | 0x73u);
+
+    (void)LiSendKeyboardEvent(lalt, KEY_ACTION_DOWN, MODIFIER_ALT);
+    (void)LiSendKeyboardEvent(f4, KEY_ACTION_DOWN, MODIFIER_ALT);
+    (void)LiSendKeyboardEvent(f4, KEY_ACTION_UP, MODIFIER_ALT);
+    (void)LiSendKeyboardEvent(lalt, KEY_ACTION_UP, 0);
 }
 
 static void ps5_controller_set_keyboard_mode(ps5_controller_state_t *state, int enabled)
@@ -4606,12 +4645,17 @@ static void ps5_controller_set_keyboard_mode(ps5_controller_state_t *state, int 
     state->keyboard_mode = enabled != 0;
     if (state->keyboard_mode)
     {
+        if (state->keyboard_selected >= moonlight_keyboard_key_count)
+            state->keyboard_selected = 0;
         if (state->mouse_mode)
             ps5_controller_set_mouse_mode(state, 0);
         ps5_controller_send(state, &neutral_event);
     }
     else
+    {
+        state->keyboard_shifted &= MOONLIGHT_KBD_MOD_SHIFT;
         state->last_event_us = 0;
+    }
     native_agc_set_keyboard_state(state->keyboard_mode, state->keyboard_selected,
                                   state->keyboard_shifted);
 }
@@ -4624,9 +4668,19 @@ static void ps5_controller_activate_keyboard_key(ps5_controller_state_t *state)
     switch (key.action)
     {
     case moonlight_keyboard_action::shift:
-        state->keyboard_shifted = !state->keyboard_shifted;
+        state->keyboard_shifted ^= MOONLIGHT_KBD_MOD_SHIFT;
         break;
-    case moonlight_keyboard_action::space:
+    case moonlight_keyboard_action::ctrl:
+        state->keyboard_shifted ^= MOONLIGHT_KBD_MOD_CTRL;
+        break;
+    case moonlight_keyboard_action::alt:
+        state->keyboard_shifted ^= MOONLIGHT_KBD_MOD_ALT;
+        break;
+    case moonlight_keyboard_action::alt_f4:
+        ps5_send_alt_f4();
+        state->keyboard_shifted &= ~(MOONLIGHT_KBD_MOD_CTRL | MOONLIGHT_KBD_MOD_ALT);
+        ps5_controller_set_keyboard_mode(state, 0);
+        return;
     case moonlight_keyboard_action::backspace:
         result = ps5_send_windows_key(key.virtual_key, 0);
         break;
@@ -4637,8 +4691,10 @@ static void ps5_controller_activate_keyboard_key(ps5_controller_state_t *state)
     case moonlight_keyboard_action::close:
         ps5_controller_set_keyboard_mode(state, 0);
         return;
+    case moonlight_keyboard_action::space:
     case moonlight_keyboard_action::key:
         result = ps5_send_windows_key(key.virtual_key, state->keyboard_shifted);
+        state->keyboard_shifted &= ~(MOONLIGHT_KBD_MOD_CTRL | MOONLIGHT_KBD_MOD_ALT);
         break;
     }
     if (result != 0)
@@ -4676,7 +4732,7 @@ static void ps5_controller_keyboard_input(ps5_controller_state_t *state, uint32_
     else if (pressed_edge(current, previous, PS5_PAD_BUTTON_SQUARE))
         (void)ps5_send_windows_key(0x08, 0);
     else if (pressed_edge(current, previous, PS5_PAD_BUTTON_TRIANGLE))
-        state->keyboard_shifted = !state->keyboard_shifted;
+        state->keyboard_shifted ^= MOONLIGHT_KBD_MOD_SHIFT;
     else if (pressed_edge(current, previous, PS5_PAD_BUTTON_OPTIONS))
     {
         (void)ps5_send_windows_key(0x0d, 0);
@@ -4698,6 +4754,7 @@ static void ps5_controller_poll(ps5_controller_state_t *state)
     static const uint32_t hud_chord = PS5_PAD_BUTTON_TOUCH_PAD | PS5_PAD_BUTTON_R1;
     static const uint32_t keyboard_chord = PS5_PAD_BUTTON_TOUCH_PAD | PS5_PAD_BUTTON_TRIANGLE;
     static const uint32_t mouse_chord = PS5_PAD_BUTTON_TOUCH_PAD | PS5_PAD_BUTTON_SQUARE;
+    static const uint32_t alt_f4_chord = PS5_PAD_BUTTON_TOUCH_PAD | PS5_PAD_BUTTON_CIRCLE;
     static const controller_event_t neutral_event = {};
     int count;
 
@@ -4736,6 +4793,7 @@ static void ps5_controller_poll(ps5_controller_state_t *state)
         uint32_t mouse_buttons;
         int mouse_toggle;
         int keyboard_toggle;
+        int alt_f4_trigger;
         int intercepted = (raw_buttons & PS5_PAD_BUTTON_INTERCEPTED) != 0;
         int neutral = !sample->connected || intercepted;
 
@@ -4755,13 +4813,16 @@ static void ps5_controller_poll(ps5_controller_state_t *state)
             *sample, neutral || state->mouse_mode || state->keyboard_mode ||
                          moonlight_stream_mouse_toggle_requested(raw_buttons) ||
                          moonlight_stream_keyboard_requested(raw_buttons) ||
-                         moonlight_stream_hud_toggle_requested(raw_buttons));
+                         moonlight_stream_hud_toggle_requested(raw_buttons) ||
+                         moonlight_stream_alt_f4_requested(raw_buttons));
         if (neutral)
             raw_buttons = 0;
         mouse_toggle = moonlight_stream_mouse_toggle_requested(raw_buttons) &&
                        !moonlight_stream_mouse_toggle_requested(state->last_raw_buttons);
         keyboard_toggle = moonlight_stream_keyboard_requested(raw_buttons) &&
                           !moonlight_stream_keyboard_requested(state->last_raw_buttons);
+        alt_f4_trigger = moonlight_stream_alt_f4_requested(raw_buttons) &&
+                         !moonlight_stream_alt_f4_requested(state->last_raw_buttons);
 
         if (moonlight_stream_disconnect_requested(raw_buttons))
         {
@@ -4779,6 +4840,10 @@ static void ps5_controller_poll(ps5_controller_state_t *state)
             sample->buttons &= ~keyboard_chord;
         if (moonlight_stream_mouse_toggle_requested(raw_buttons))
             sample->buttons &= ~mouse_chord;
+        if (alt_f4_trigger)
+            ps5_send_alt_f4();
+        if (moonlight_stream_alt_f4_requested(raw_buttons))
+            sample->buttons &= ~alt_f4_chord;
 
         if (state->keyboard_mode)
         {

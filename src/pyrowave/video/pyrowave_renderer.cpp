@@ -3,6 +3,7 @@
 #include "native_agc_present.hpp"
 #include "stream_overlay.hpp"
 #include "yuv_spirv.hpp"
+#include <algorithm>
 void PyroWaveRenderer::initialize(VulkanContext &c, const Output &output, VkFormat format,
                                   const std::vector<VkImageView> &targets, unsigned out_width,
                                   unsigned out_height)
@@ -67,7 +68,9 @@ void PyroWaveRenderer::initialize(VulkanContext &c, const Output &output, VkForm
     }
     vkUpdateDescriptorSets(c.device, 3, writes, 0, nullptr);
     VkBufferCreateInfo buffer_info = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    buffer_info.size = 4 * sizeof(uint32_t) + KEYBOARD_SURFACE_BYTES;
+    buffer_info.size =
+        4 * sizeof(uint32_t) +
+        std::max<size_t>({KEYBOARD_SURFACE_BYTES, HUD_RGBA_MAX_BYTES, KEYBOARD_RGBA_BYTES});
     buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     VK_OK(vkCreateBuffer(c.device, &buffer_info, nullptr, &hud_buffer_));
     VkMemoryRequirements req;
@@ -230,7 +233,7 @@ void PyroWaveRenderer::update_hud(const native_agc_metrics_t *metrics, bool enab
     native_agc_keyboard_snapshot(&keyboard, &selected, &shifted);
     const int level = native_agc_hud_level();
     const bool show_hud = enabled && level > 0;
-    const unsigned kind = keyboard ? 2u : show_hud ? 1u : 0u;
+    const unsigned kind = keyboard ? 2u : show_hud ? 3u : 0u;
     if (!kind && !overlay_kind_)
         return;
     const bool changed = kind != overlay_kind_ || (show_hud && level != last_hud_level_) ||
@@ -239,19 +242,22 @@ void PyroWaveRenderer::update_hud(const native_agc_metrics_t *metrics, bool enab
         return;
     uint32_t hud_w = HUD_WIDTH;
     uint32_t hud_h = HUD_HEIGHT;
-    stream_overlay::hud_dimensions(level, &hud_w, &hud_h);
+    if (show_hud && !keyboard)
+        stream_overlay::hud_rgba_dimensions(level, &hud_w, &hud_h);
     hud_mapped_[0] = keyboard ? KEYBOARD_WIDTH : hud_w;
     hud_mapped_[1] = keyboard ? KEYBOARD_HEIGHT : hud_h;
-    hud_mapped_[2] = kind;
+    hud_mapped_[2] = kind ? 3u : 0u;
+    hud_mapped_[3] = keyboard ? 3u : (show_hud && level == 2) ? 1u : 0u;
     auto *surface = reinterpret_cast<uint8_t *>(hud_mapped_ + 4);
     if (keyboard)
-        stream_overlay::refresh_keyboard_surface(surface, selected, shifted,
-                                                 conversion.blue_extent[3] > .5f);
+        stream_overlay::refresh_keyboard_rgba_surface(reinterpret_cast<uint32_t *>(surface),
+                                                      selected, shifted,
+                                                      conversion.blue_extent[3] > .5f);
     else if (show_hud)
-        stream_overlay::refresh_hud_surface(surface, &hud_metrics_, hud_metrics_.stream_width,
-                                            hud_metrics_.stream_height, out_width_, out_height_,
-                                            hud_metrics_.output_refresh_x100,
-                                            conversion.blue_extent[3] > .5f, level);
+        stream_overlay::refresh_hud_rgba_surface(
+            reinterpret_cast<uint32_t *>(surface), &hud_metrics_, hud_metrics_.stream_width,
+            hud_metrics_.stream_height, out_width_, out_height_, hud_metrics_.output_refresh_x100,
+            conversion.blue_extent[3] > .5f, level);
     overlay_kind_ = kind;
     last_key_ = selected;
     last_shift_ = shifted;

@@ -23,6 +23,8 @@ struct ClientPreferences
     bool decoder_four_pictures = false;
     // Eclipse HUD overlay level: 1 = Minimal, 2 = Compact, 3 = Detailed.
     std::uint8_t overlay_level = 1;
+    // Post-session network/bitrate advisor popup (off by default).
+    bool bitrate_advisor = false;
 };
 inline ClientPreferences &client_preferences()
 {
@@ -43,7 +45,9 @@ inline ClientPreferences &client_preferences()
                 const std::uint8_t overlay = (raw_overlay >= 1 && raw_overlay <= 3)
                                                  ? static_cast<std::uint8_t>(raw_overlay)
                                                  : 1u;
-                p = {b[4] != 0, b[5] != 0, b[6] != 0, statistics, level, pictures, overlay};
+                const bool advisor = std::fgetc(f) == 1;
+                p = {b[4] != 0, b[5] != 0, b[6] != 0, statistics,
+                     level,     pictures,  overlay,   advisor};
             }
             std::fclose(f);
         }
@@ -69,7 +73,8 @@ inline bool client_preferences_save(ClientPreferences p)
                                static_cast<unsigned char>(p.show_statistics_at_start),
                                static_cast<unsigned char>(p.decoder_level_for_fps),
                                static_cast<unsigned char>(p.decoder_four_pictures),
-                               static_cast<unsigned char>(p.overlay_level)};
+                               static_cast<unsigned char>(p.overlay_level),
+                               static_cast<unsigned char>(p.bitrate_advisor)};
     const bool ok = std::fwrite(b, 1, sizeof(b), f) == sizeof(b);
     const int closed = std::fclose(f);
     if (!ok || closed || std::rename(tmp.c_str(), path.c_str()))

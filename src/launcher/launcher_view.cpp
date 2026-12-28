@@ -145,6 +145,7 @@ enum FormId
     kEclipseOverlayStyle,
     kEclipseNetTest,
     kEclipseShowHidden,
+    kEclipseBitrateAdvisor,
 };
 
 constexpr hui::gfx::Rect kNetTestPanel{960.0f - 580.0f, 195.0f, 1160.0f, 690.0f};
@@ -470,8 +471,6 @@ void View::build()
     host_details_.style.label_share = 0.34f;
 
     open_games_.style.role = ui::ButtonRole::primary;
-    open_games_.glyph = ui::Button::cross;
-    open_games_.style.justify = ui::ButtonJustify::between;
     open_games_.style.padding = 18.0f;
 
     host_actions_.set_items(
@@ -485,6 +484,7 @@ void View::build()
     remove_.style.variant = ui::HoldVariant::fill;
     remove_.style.role = ui::ButtonRole::secondary;
     remove_.style.size = ui::ButtonSize::medium;
+    remove_.style.glyph = ui::Button::none;
     remove_.style.padding = 16.0f;
 
     empty_.title = i18n::tr("No PCs yet");
@@ -517,7 +517,6 @@ void View::build()
                        float) { draw_app_art(canvas, art, radius, item); };
 
     start_.style.role = ui::ButtonRole::primary;
-    start_.glyph = ui::Button::cross;
     start_.style.size = ui::ButtonSize::medium;
     start_.set_bounds({kMargin, 304.0f, 290.0f, 60.0f});
     stop_.label = i18n::tr("Stop app");
@@ -684,6 +683,9 @@ void View::build()
     form_.row(kEclipseNetTest)->description =
         i18n::tr("Measures ping and UDP streaming speed to the selected PC.");
     form_.add_toggle(kEclipseShowHidden, i18n::tr("Show hidden apps"), false);
+    form_.add_toggle(kEclipseBitrateAdvisor, i18n::tr("Network limit warnings"), false)
+        .description =
+        i18n::tr("Suggest bitrate changes after a stream if packet loss is detected.");
     form_.style.row_height = 66.0f;
     form_.style.header_height = 54.0f;
     form_.style.label_size = 26.0f;
@@ -867,10 +869,14 @@ void View::layout_actions()
                                        remove_.style.text_size, remove_.style.padding);
     const float glyph_size =
         remove_.style.glyph_size > 0.0f ? remove_.style.glyph_size : rm.text_size * 1.3f;
+    const float remove_glyph_w =
+        remove_.style.glyph == ui::Button::none
+            ? 0.0f
+            : (ui::button_width(remove_.style.glyph, glyph_size) + remove_.style.gap);
     widths.push_back(2.0f * rm.padding +
                      std::max(paint.label_width(remove_.label, rm.text_size),
                               paint.label_width(remove_.hint, rm.text_size)) +
-                     ui::button_width(remove_.style.glyph, glyph_size) + remove_.style.gap);
+                     remove_glyph_w);
     host_panel_bounds_ = kHostPanel;
     const Rect inside = host_inside();
     const float row = inside.y + inside.h - 64.0f;
@@ -1180,6 +1186,7 @@ void View::sync_settings_from_config()
     form_.set_choice(kEclipseOverlayStyle, overlay_idx);
     form_.row(kEclipseNetTest)->disabled = (host == nullptr);
     form_.set_toggle(kEclipseShowHidden, show_hidden_apps_);
+    form_.set_toggle(kEclipseBitrateAdvisor, prosperolight::client_preferences().bitrate_advisor);
 }
 
 void View::apply_setting(int id)
@@ -1397,6 +1404,16 @@ void View::apply_setting(int id)
         auto preferences = prosperolight::client_preferences();
         preferences.overlay_level = static_cast<std::uint8_t>(
             std::clamp(form_.choice_index(kEclipseOverlayStyle), 0, 2) + 1);
+        if (!prosperolight::client_preferences_save(preferences))
+            toasts_.push(ui::StatusKind::danger, i18n::tr("Could not save client settings"),
+                         i18n::tr("Try again."));
+        sync_settings_from_config();
+        return;
+    }
+    case kEclipseBitrateAdvisor:
+    {
+        auto preferences = prosperolight::client_preferences();
+        preferences.bitrate_advisor = form_.toggle_value(kEclipseBitrateAdvisor);
         if (!prosperolight::client_preferences_save(preferences))
             toasts_.push(ui::StatusKind::danger, i18n::tr("Could not save client settings"),
                          i18n::tr("Try again."));
@@ -1714,7 +1731,8 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
         !port_prompt_.is_open() && !unpair_dialog_.is_open() && !switch_dialog_.is_open())
     {
         advisor_checked_ = true;
-        if (eclipse::take_bitrate_advice(&pending_advice_))
+        if (eclipse::take_bitrate_advice(&pending_advice_) &&
+            prosperolight::client_preferences().bitrate_advisor)
         {
             char body[512];
             const bool higher = pending_advice_.suggested_mbps > pending_advice_.current_mbps;
@@ -1738,8 +1756,10 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
             content.title = higher ? i18n::tr("Your network can handle more")
                                    : i18n::tr("Your network is near its limit");
             content.body = body;
-            content.buttons = {{i18n::tr("Not now")}, {i18n::tr("Apply"), ui::ButtonKind::primary}};
-            content.default_button = 1;
+            content.buttons = {{i18n::tr("Don't show again")},
+                               {i18n::tr("Not now")},
+                               {i18n::tr("Apply"), ui::ButtonKind::primary}};
+            content.default_button = 2;
             advisor_dialog_.open(std::move(content), feedback);
         }
     }
@@ -1754,17 +1774,28 @@ void View::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     }
     else if (advisor_dialog_.is_open())
     {
-        if (advisor_dialog_.handle(input, feedback) == ui::Event::activated &&
-            advisor_dialog_.choice() == 1 && pending_advice_.valid)
+        if (advisor_dialog_.handle(input, feedback) == ui::Event::activated)
         {
-            model_.settings().bitrate_mbps = pending_advice_.suggested_mbps;
-            model_.SettingsChanged();
-            sync_settings_from_config();
-            sync_profile(false);
-            feedback.play(audio::Cue::saved);
-            toasts_.push(ui::StatusKind::success, i18n::tr("Bitrate updated"),
-                         std::to_string(pending_advice_.suggested_mbps) + " Mbps");
-            pending_advice_ = {};
+            if (advisor_dialog_.choice() == 0)
+            {
+                auto preferences = prosperolight::client_preferences();
+                preferences.bitrate_advisor = false;
+                (void)prosperolight::client_preferences_save(preferences);
+                sync_settings_from_config();
+                pending_advice_ = {};
+                feedback.play(audio::Cue::saved);
+            }
+            else if (advisor_dialog_.choice() == 2 && pending_advice_.valid)
+            {
+                model_.settings().bitrate_mbps = pending_advice_.suggested_mbps;
+                model_.SettingsChanged();
+                sync_settings_from_config();
+                sync_profile(false);
+                feedback.play(audio::Cue::saved);
+                toasts_.push(ui::StatusKind::success, i18n::tr("Bitrate updated"),
+                             std::to_string(pending_advice_.suggested_mbps) + " Mbps");
+                pending_advice_ = {};
+            }
         }
     }
     else if (launching_)
@@ -3163,21 +3194,22 @@ void View::draw_settings(ui::Canvas &canvas, ui::Painter &paint) const
         {ui::Button::r1, i18n::tr("Statistics")},
         {ui::Button::square, i18n::tr("Mouse mode")},
         {ui::Button::triangle, i18n::tr("Keyboard")},
+        {ui::Button::circle, i18n::tr("Close game (Alt+F4)")},
         {ui::Button::left_stick, i18n::tr("Host Back")},
         {ui::Button::right_stick, i18n::tr("Host Guide")},
     };
     const ui::GlyphStyle glyph = t.dark ? ui::GlyphStyle::dark() : ui::GlyphStyle::light();
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
     {
-        const float cy = keys.y + 36.0f + static_cast<float>(i) * 26.0f;
+        const float cy = keys.y + 32.0f + static_cast<float>(i) * 24.0f;
         const float column = keys.x;
         float x = column;
-        ui::draw_button(list, canvas.fonts, glyph, ui::Button::touchpad, x, cy, 22.0f);
-        x += ui::button_width(ui::Button::touchpad, 22.0f) + 10.0f;
-        x += paint.body("+", x, cy + 8.0f, 24.0f, t.text_muted) + 10.0f;
-        ui::draw_button(list, canvas.fonts, glyph, kShortcuts[i].second, x, cy, 22.0f);
-        paint.bounded_body(kShortcuts[i].what, column + 118.0f, cy + 7.0f, 20.0f, t.text,
-                           keys.w - 118.0f);
+        ui::draw_button(list, canvas.fonts, glyph, ui::Button::touchpad, x, cy, 20.0f);
+        x += ui::button_width(ui::Button::touchpad, 20.0f) + 10.0f;
+        x += paint.body("+", x, cy + 6.0f, 22.0f, t.text_muted) + 10.0f;
+        ui::draw_button(list, canvas.fonts, glyph, kShortcuts[i].second, x, cy, 20.0f);
+        paint.bounded_body(kShortcuts[i].what, column + 114.0f, cy + 6.0f, 19.0f, t.text,
+                           keys.w - 114.0f);
     }
     list.pop_clip();
 }

@@ -621,6 +621,14 @@ TEST(StreamShortcuts, TouchpadSquareTogglesMouseMode)
     EXPECT_FALSE(moonlight_stream_mouse_toggle_requested(MOONLIGHT_PS5_PAD_TOUCHPAD));
 }
 
+TEST(StreamShortcuts, TouchpadCircleTriggersAltF4)
+{
+    EXPECT_TRUE(
+        moonlight_stream_alt_f4_requested(MOONLIGHT_PS5_PAD_TOUCHPAD | MOONLIGHT_PS5_PAD_CIRCLE));
+    EXPECT_FALSE(moonlight_stream_alt_f4_requested(MOONLIGHT_PS5_PAD_CIRCLE));
+    EXPECT_FALSE(moonlight_stream_alt_f4_requested(MOONLIGHT_PS5_PAD_TOUCHPAD));
+}
+
 TEST(StreamShortcuts, MouseAxisHasDeadzoneAndDirection)
 {
     EXPECT_EQ(moonlight_stream_mouse_axis_delta(0), 0);
@@ -669,22 +677,35 @@ TEST(PhysicalInput, ClampsNativeMouseRangesForMoonlightPackets)
 
 TEST(StreamKeyboard, NavigationWrapsAndPreservesAValidColumn)
 {
-    EXPECT_EQ(moonlight_keyboard_move(0, -1, 0), 12u);
-    EXPECT_EQ(moonlight_keyboard_move(12, 1, 0), 0u);
-    EXPECT_EQ(moonlight_keyboard_move(12, 0, 1), 25u);
-    EXPECT_EQ(moonlight_keyboard_move(51, 0, 1), 4u);
+    EXPECT_EQ(moonlight_keyboard_move(0, -1, 0), 13u);
+    EXPECT_EQ(moonlight_keyboard_move(13, 1, 0), 0u);
+    EXPECT_EQ(moonlight_keyboard_move(13, 0, 1), 27u);
+    EXPECT_EQ(moonlight_keyboard_move(66, 0, 1), 74u); // UP -> DN vertically aligned
+    EXPECT_EQ(moonlight_keyboard_move(74, 0, -1), 66u);
 }
 
 TEST(StreamKeyboard, ShiftedLabelsMatchTheSentVirtualKeys)
 {
-    EXPECT_STREQ(moonlight_keyboard_label(0, false), "1");
-    EXPECT_STREQ(moonlight_keyboard_label(0, true), "!");
-    EXPECT_STREQ(moonlight_keyboard_label(12, false), "`");
-    EXPECT_STREQ(moonlight_keyboard_label(12, true), "~");
-    EXPECT_STREQ(moonlight_keyboard_label(13, false), "q");
-    EXPECT_STREQ(moonlight_keyboard_label(13, true), "Q");
-    EXPECT_EQ(moonlight_keyboard_keys[13].virtual_key, 0x51u);
-    EXPECT_EQ(moonlight_keyboard_keys[47].action, moonlight_keyboard_action::shift);
+    EXPECT_STREQ(moonlight_keyboard_label(0, false), "ESC");
+    EXPECT_EQ(moonlight_keyboard_keys[0].virtual_key, 0x1bu);
+    for (uint32_t i = 0; i < 12u; ++i)
+        EXPECT_EQ(moonlight_keyboard_keys[1u + i].virtual_key, 0x70u + i);
+    EXPECT_STREQ(moonlight_keyboard_label(1, false), "F1");
+    EXPECT_STREQ(moonlight_keyboard_label(12, false), "F12");
+    EXPECT_STREQ(moonlight_keyboard_label(13, false), "DEL");
+    EXPECT_EQ(moonlight_keyboard_keys[13].virtual_key, 0x2eu);
+
+    EXPECT_STREQ(moonlight_keyboard_label(14, false), "`");
+    EXPECT_STREQ(moonlight_keyboard_label(14, true), "~");
+    EXPECT_STREQ(moonlight_keyboard_label(15, false), "1");
+    EXPECT_STREQ(moonlight_keyboard_label(15, true), "!");
+    EXPECT_STREQ(moonlight_keyboard_label(29, false), "q");
+    EXPECT_STREQ(moonlight_keyboard_label(29, true), "Q");
+    EXPECT_EQ(moonlight_keyboard_keys[29].virtual_key, 0x51u);
+    EXPECT_EQ(moonlight_keyboard_keys[42].action, moonlight_keyboard_action::shift);
+    EXPECT_EQ(moonlight_keyboard_keys[55].action, moonlight_keyboard_action::ctrl);
+    EXPECT_EQ(moonlight_keyboard_keys[69].action, moonlight_keyboard_action::alt);
+    EXPECT_EQ(moonlight_keyboard_keys[72].action, moonlight_keyboard_action::alt_f4);
 }
 
 TEST(StreamKeyboard, CoversEveryPrintableUsAsciiPasswordCharacter)

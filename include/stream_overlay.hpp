@@ -4,40 +4,46 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #pragma once
-#include "native_agc_present.hpp"
-#include "moonlight_stream_keyboard.hpp"
+#include "../src/eclipse_hud_font.inc"
 #include "frame_pacing.hpp"
+#include "moonlight_stream_keyboard.hpp"
+#include "native_agc_present.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
-#define HUD_WIDTH 832u
-#define HUD_HEIGHT 220u
-#define HUD_MINIMAL_WIDTH 320u
-#define HUD_MINIMAL_HEIGHT 28u
-#define HUD_COMPACT_WIDTH 832u
-#define HUD_COMPACT_HEIGHT 28u
+#include <vector>
+
+#define HUD_WIDTH 540u
+#define HUD_HEIGHT 212u
+#define HUD_MINIMAL_WIDTH 236u
+#define HUD_MINIMAL_HEIGHT 40u
+#define HUD_COMPACT_WIDTH 680u
+#define HUD_COMPACT_HEIGHT 40u
+#define HUD_RGBA_MAX_BYTES (800u * 260u * 4u)
 #define HUD_X 16u
 #define HUD_Y 16u
-#define HUD_TEXT_X 16u
-#define HUD_GLYPH_WIDTH 10u
-#define HUD_GLYPH_HEIGHT 10u
-#define HUD_LINE_HEIGHT 13u
+#define HUD_GLYPH_WIDTH 8u
+#define HUD_GLYPH_HEIGHT 8u
 #define HUD_Y_BYTES (HUD_WIDTH * HUD_HEIGHT)
 #define HUD_UV_BYTES (HUD_WIDTH * (HUD_HEIGHT / 2u))
 #define HUD_SURFACE_BYTES (HUD_Y_BYTES + HUD_UV_BYTES)
-#define KEYBOARD_WIDTH 1120u
-#define KEYBOARD_HEIGHT 400u
-#define KEYBOARD_Y 180u
+#define KEYBOARD_WIDTH 1080u
+#define KEYBOARD_HEIGHT 412u
+#define KEYBOARD_Y 620u
+#define KEYBOARD_RGBA_BYTES (KEYBOARD_WIDTH * KEYBOARD_HEIGHT * 4u)
 #define KEYBOARD_GLYPH_WIDTH 18u
 #define KEYBOARD_GLYPH_HEIGHT 18u
 #define KEYBOARD_Y_BYTES (KEYBOARD_WIDTH * KEYBOARD_HEIGHT)
 #define KEYBOARD_UV_BYTES (KEYBOARD_WIDTH * (KEYBOARD_HEIGHT / 2u))
 #define KEYBOARD_SURFACE_BYTES (KEYBOARD_Y_BYTES + KEYBOARD_UV_BYTES)
+
 namespace stream_overlay
 {
 inline std::atomic<uint32_t> graph_total_stutters{0};
+
 struct FrameGraph
 {
     std::array<uint32_t, 180> samples{};
@@ -71,13 +77,262 @@ struct FrameGraph
         previous = now;
     }
 };
+
 // Owned solely by the active presentation worker; launcher never accesses it.
 inline FrameGraph graph;
+
 static const uint8_t hud_font[96 * 8] = {
 #include "../src/native_hud_font.inc"
 };
 
-inline void hud_dimensions(int level, uint32_t *width, uint32_t *height)
+struct RgbaColor
+{
+    uint8_t r, g, b, a;
+};
+
+struct RgbaCanvas
+{
+    uint32_t *pixels;
+    uint32_t w;
+    uint32_t h;
+
+    inline void clear() const
+    {
+        std::memset(pixels, 0, static_cast<size_t>(w) * h * sizeof(uint32_t));
+    }
+
+    inline void blend_px(int x, int y, RgbaColor c) const
+    {
+        if (x < 0 || y < 0 || static_cast<uint32_t>(x) >= w || static_cast<uint32_t>(y) >= h ||
+            c.a == 0u)
+            return;
+        const size_t idx = static_cast<size_t>(y) * w + static_cast<size_t>(x);
+        const uint32_t dst = pixels[idx];
+        const uint32_t dr = dst & 0xffu;
+        const uint32_t dg = (dst >> 8u) & 0xffu;
+        const uint32_t db = (dst >> 16u) & 0xffu;
+        const uint32_t da = (dst >> 24u) & 0xffu;
+
+        const float sa = static_cast<float>(c.a) / 255.0f;
+        const float daf = static_cast<float>(da) / 255.0f;
+        const float out_a = sa + daf * (1.0f - sa);
+        if (out_a <= 0.001f)
+        {
+            pixels[idx] = 0u;
+            return;
+        }
+        const float inv = 1.0f / out_a;
+        const uint32_t rr = static_cast<uint32_t>(
+            std::clamp((c.r * sa + dr * daf * (1.0f - sa)) * inv + 0.5f, 0.0f, 255.0f));
+        const uint32_t rg = static_cast<uint32_t>(
+            std::clamp((c.g * sa + dg * daf * (1.0f - sa)) * inv + 0.5f, 0.0f, 255.0f));
+        const uint32_t rb = static_cast<uint32_t>(
+            std::clamp((c.b * sa + db * daf * (1.0f - sa)) * inv + 0.5f, 0.0f, 255.0f));
+        const uint32_t ra = static_cast<uint32_t>(std::clamp(out_a * 255.0f + 0.5f, 0.0f, 255.0f));
+        pixels[idx] = rr | (rg << 8u) | (rb << 16u) | (ra << 24u);
+    }
+
+    inline void blend_px_alpha(int x, int y, RgbaColor c, float cov) const
+    {
+        if (cov <= 0.0f)
+            return;
+        c.a = static_cast<uint8_t>(std::clamp(static_cast<float>(c.a) * cov + 0.5f, 0.0f, 255.0f));
+        blend_px(x, y, c);
+    }
+};
+
+inline float rounded_rect_sdf(float px, float py, float x, float y, float w, float h, float r)
+{
+    const float cx = x + w * 0.5f;
+    const float cy = y + h * 0.5f;
+    const float hx = std::max(0.0f, w * 0.5f - r);
+    const float hy = std::max(0.0f, h * 0.5f - r);
+    const float dx = std::max(0.0f, std::fabs(px - cx) - hx);
+    const float dy = std::max(0.0f, std::fabs(py - cy) - hy);
+    return std::sqrt(dx * dx + dy * dy) - r;
+}
+
+inline RgbaColor lerp_color(RgbaColor a, RgbaColor b, float t)
+{
+    t = std::clamp(t, 0.0f, 1.0f);
+    return {
+        static_cast<uint8_t>(a.r + (b.r - a.r) * t + 0.5f),
+        static_cast<uint8_t>(a.g + (b.g - a.g) * t + 0.5f),
+        static_cast<uint8_t>(a.b + (b.b - a.b) * t + 0.5f),
+        static_cast<uint8_t>(a.a + (b.a - a.a) * t + 0.5f),
+    };
+}
+
+inline void fill_rounded_rect_grad(const RgbaCanvas &cv, int x, int y, int w, int h, float r,
+                                   RgbaColor top_col, RgbaColor bot_col)
+{
+    const int x0 = std::max(0, x);
+    const int y0 = std::max(0, y);
+    const int x1 = std::min(static_cast<int>(cv.w), x + w);
+    const int y1 = std::min(static_cast<int>(cv.h), y + h);
+    const float inv_h = h > 1 ? 1.0f / static_cast<float>(h - 1) : 0.0f;
+
+    for (int py = y0; py < y1; ++py)
+    {
+        const float t = static_cast<float>(py - y) * inv_h;
+        const RgbaColor row_col = lerp_color(top_col, bot_col, t);
+        for (int px = x0; px < x1; ++px)
+        {
+            const float d =
+                rounded_rect_sdf(px + 0.5f, py + 0.5f, static_cast<float>(x), static_cast<float>(y),
+                                 static_cast<float>(w), static_cast<float>(h), r);
+            if (d <= -0.5f)
+                cv.blend_px(px, py, row_col);
+            else if (d < 0.5f)
+                cv.blend_px_alpha(px, py, row_col, 0.5f - d);
+        }
+    }
+}
+
+inline void stroke_rounded_rect(const RgbaCanvas &cv, int x, int y, int w, int h, float r,
+                                RgbaColor col)
+{
+    const int x0 = std::max(0, x);
+    const int y0 = std::max(0, y);
+    const int x1 = std::min(static_cast<int>(cv.w), x + w);
+    const int y1 = std::min(static_cast<int>(cv.h), y + h);
+    for (int py = y0; py < y1; ++py)
+    {
+        for (int px = x0; px < x1; ++px)
+        {
+            const float d =
+                rounded_rect_sdf(px + 0.5f, py + 0.5f, static_cast<float>(x), static_cast<float>(y),
+                                 static_cast<float>(w), static_cast<float>(h), r);
+            const float ring = 1.0f - std::fabs(d + 0.5f);
+            if (ring > 0.0f)
+                cv.blend_px_alpha(px, py, col, std::clamp(ring, 0.0f, 1.0f));
+        }
+    }
+}
+
+inline void draw_glow_dot(const RgbaCanvas &cv, float cx, float cy, float core_r, float glow_r,
+                          RgbaColor col)
+{
+    const int x0 = std::max(0, static_cast<int>(std::floor(cx - glow_r - 1.0f)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(cy - glow_r - 1.0f)));
+    const int x1 =
+        std::min(static_cast<int>(cv.w), static_cast<int>(std::ceil(cx + glow_r + 1.0f)));
+    const int y1 =
+        std::min(static_cast<int>(cv.h), static_cast<int>(std::ceil(cy + glow_r + 1.0f)));
+    for (int py = y0; py < y1; ++py)
+    {
+        for (int px = x0; px < x1; ++px)
+        {
+            const float dist = std::hypot(px + 0.5f - cx, py + 0.5f - cy);
+            if (dist <= core_r + 0.5f)
+            {
+                const float cov = std::clamp(core_r + 0.5f - dist, 0.0f, 1.0f);
+                cv.blend_px_alpha(px, py, col, cov);
+            }
+            if (dist > core_r - 0.5f && dist < glow_r)
+            {
+                const float fall = 1.0f - (dist - core_r) / std::max(1.0f, glow_r - core_r);
+                RgbaColor gcol = col;
+                gcol.a = static_cast<uint8_t>(std::clamp(fall * fall * 115.0f, 0.0f, 255.0f));
+                cv.blend_px(px, py, gcol);
+            }
+        }
+    }
+}
+
+inline void draw_hline(const RgbaCanvas &cv, int x, int y, int w, RgbaColor col)
+{
+    for (int i = 0; i < w; ++i)
+        cv.blend_px(x + i, y, col);
+}
+
+inline void draw_vline(const RgbaCanvas &cv, int x, int y, int h, RgbaColor col)
+{
+    for (int i = 0; i < h; ++i)
+        cv.blend_px(x, y + i, col);
+}
+
+inline void draw_aa_segment(const RgbaCanvas &cv, float x0, float y0, float x1, float y1,
+                            float half_thick, RgbaColor col)
+{
+    const int min_x = std::max(0, static_cast<int>(std::floor(std::min(x0, x1) - half_thick - 1)));
+    const int max_x = std::min(static_cast<int>(cv.w) - 1,
+                               static_cast<int>(std::ceil(std::max(x0, x1) + half_thick + 1)));
+    const int min_y = std::max(0, static_cast<int>(std::floor(std::min(y0, y1) - half_thick - 1)));
+    const int max_y = std::min(static_cast<int>(cv.h) - 1,
+                               static_cast<int>(std::ceil(std::max(y0, y1) + half_thick + 1)));
+    const float vx = x1 - x0;
+    const float vy = y1 - y0;
+    const float len2 = vx * vx + vy * vy;
+    for (int py = min_y; py <= max_y; ++py)
+    {
+        for (int px = min_x; px <= max_x; ++px)
+        {
+            const float wx = (px + 0.5f) - x0;
+            const float wy = (py + 0.5f) - y0;
+            const float t =
+                len2 > 0.0001f ? std::clamp((wx * vx + wy * vy) / len2, 0.0f, 1.0f) : 0.0f;
+            const float dist = std::hypot(wx - t * vx, wy - t * vy);
+            const float cov = std::clamp(half_thick + 0.5f - dist, 0.0f, 1.0f);
+            if (cov > 0.0f)
+                cv.blend_px_alpha(px, py, col, cov);
+        }
+    }
+}
+
+inline int measure_ttf(const HudFontSpec &font, const char *text)
+{
+    int w = 0;
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(text); *p; ++p)
+    {
+        const unsigned ch = (*p >= 0x20u && *p <= 0x7eu) ? *p : static_cast<unsigned>('?');
+        w += font.glyphs[ch - 0x20u].advance;
+    }
+    return w;
+}
+
+inline void draw_ttf(const RgbaCanvas &cv, const HudFontSpec &font, int x, int baseline_y,
+                     RgbaColor col, const char *text)
+{
+    int pen_x = x;
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(text); *p; ++p)
+    {
+        const unsigned ch = (*p >= 0x20u && *p <= 0x7eu) ? *p : static_cast<unsigned>('?');
+        const HudGlyph &g = font.glyphs[ch - 0x20u];
+        const int gx0 = pen_x + g.xoff;
+        const int gy0 = baseline_y + g.yoff;
+        for (uint8_t row = 0; row < g.h; ++row)
+        {
+            for (uint8_t bit = 0; bit < g.w; ++bit)
+            {
+                const uint8_t a = font.alpha[g.offset + static_cast<uint32_t>(row) * g.w + bit];
+                if (a > 0u)
+                {
+                    RgbaColor px_col = col;
+                    px_col.a = static_cast<uint8_t>(
+                        (static_cast<uint32_t>(col.a) * static_cast<uint32_t>(a) + 127u) / 255u);
+                    cv.blend_px(gx0 + bit, gy0 + row, px_col);
+                }
+            }
+        }
+        pen_x += g.advance;
+    }
+}
+
+inline int draw_pill_chip(const RgbaCanvas &cv, int right_x, int y, int h, const char *text,
+                          RgbaColor fill, RgbaColor border, RgbaColor text_col)
+{
+    const int tw = measure_ttf(kHudFontLabel, text);
+    const int w = tw + 18;
+    const int x = right_x - w;
+    const float r = static_cast<float>(h) * 0.5f;
+    fill_rounded_rect_grad(cv, x, y, w, h, r, fill, fill);
+    stroke_rounded_rect(cv, x, y, w, h, r, border);
+    draw_ttf(cv, kHudFontLabel, x + 9, y + (h + kHudFontLabel.ascent) / 2 - 2, text_col, text);
+    return w;
+}
+
+inline void hud_rgba_dimensions(int level, uint32_t *width, uint32_t *height)
 {
     if (level == 1)
     {
@@ -96,137 +351,9 @@ inline void hud_dimensions(int level, uint32_t *width, uint32_t *height)
     }
 }
 
-inline void overlay_fill_rect_nv12(uint8_t *surface, uint32_t width, uint32_t height, uint32_t x,
-                                   uint32_t y, uint32_t rect_width, uint32_t rect_height,
-                                   uint8_t luma, uint8_t u, uint8_t v, int hdr)
+inline void hud_dimensions(int level, uint32_t *width, uint32_t *height)
 {
-    if (x >= width || y >= height)
-        return;
-    if (rect_width > width - x)
-        rect_width = width - x;
-    if (rect_height > height - y)
-        rect_height = height - y;
-    for (uint32_t row = 0; row < rect_height; ++row)
-        memset(surface + (size_t)(y + row) * width + x, luma, rect_width);
-    if (hdr)
-    {
-        u = 128u;
-        v = 128u;
-    }
-    uint8_t *uv = surface + (size_t)width * height;
-    const uint32_t uv_x0 = x & ~1u;
-    const uint32_t uv_x1 = std::min(width, (x + rect_width + 1u) & ~1u);
-    const uint32_t uv_y0 = y / 2u;
-    const uint32_t uv_y1 = std::min(height / 2u, (y + rect_height + 1u) / 2u);
-    for (uint32_t row = uv_y0; row < uv_y1; ++row)
-    {
-        uint8_t *row_ptr = uv + (size_t)row * width;
-        for (uint32_t col = uv_x0; col + 1u < uv_x1; col += 2u)
-        {
-            row_ptr[col] = u;
-            row_ptr[col + 1u] = v;
-        }
-    }
-}
-
-inline void overlay_draw_text_scaled(uint8_t *luma, uint32_t width, uint32_t height,
-                                     const char *text, uint32_t x, uint32_t y, uint8_t value,
-                                     uint32_t glyph_width, uint32_t glyph_height)
-{
-    while (*text && x + glyph_width <= width && y + glyph_height <= height)
-    {
-        uint8_t character = (uint8_t)*text++;
-        const uint8_t *glyph;
-
-        if (character < 0x20u || character > 0x7fu)
-            character = '?';
-        glyph = hud_font + (character - 0x20u) * 8u;
-        for (uint32_t row = 0; row < glyph_height; ++row)
-        {
-            uint32_t source_row = row * 8u / glyph_height;
-
-            for (uint32_t bit = 0; bit < glyph_width; ++bit)
-            {
-                uint32_t source_bit = bit * 8u / glyph_width;
-
-                if (glyph[source_row] & (uint8_t)(1u << source_bit))
-                    luma[(y + row) * width + x + bit] = value;
-            }
-        }
-        x += glyph_width;
-    }
-}
-
-inline void overlay_draw_text_colored(uint8_t *surface, uint32_t width, uint32_t height,
-                                      const char *text, uint32_t x, uint32_t y, uint8_t value,
-                                      uint8_t u, uint8_t v, int hdr)
-{
-    const uint32_t start_x = x;
-    overlay_draw_text_scaled(surface, width, height, text, x, y, value, HUD_GLYPH_WIDTH,
-                             HUD_GLYPH_HEIGHT);
-    if (hdr || (u == 128u && v == 128u))
-        return;
-    const size_t len = strlen(text);
-    const uint32_t text_w = std::min<uint32_t>(width - start_x, (uint32_t)len * HUD_GLYPH_WIDTH);
-    uint8_t *uv = surface + (size_t)width * height;
-    const uint32_t uv_x0 = start_x & ~1u;
-    const uint32_t uv_x1 = std::min(width, (start_x + text_w + 1u) & ~1u);
-    const uint32_t uv_y0 = y / 2u;
-    const uint32_t uv_y1 = std::min(height / 2u, (y + HUD_GLYPH_HEIGHT + 1u) / 2u);
-    for (uint32_t row = uv_y0; row < uv_y1; ++row)
-    {
-        uint8_t *row_ptr = uv + (size_t)row * width;
-        for (uint32_t col = uv_x0; col + 1u < uv_x1; col += 2u)
-        {
-            row_ptr[col] = u;
-            row_ptr[col + 1u] = v;
-        }
-    }
-}
-
-inline void overlay_draw_text(uint8_t *luma, uint32_t width, uint32_t height, const char *text,
-                              uint32_t x, uint32_t y, uint8_t value)
-{
-    overlay_draw_text_scaled(luma, width, height, text, x, y, value, HUD_GLYPH_WIDTH,
-                             HUD_GLYPH_HEIGHT);
-}
-
-inline void hud_line(uint8_t *luma, unsigned index, uint8_t value, const char *text)
-{
-    overlay_draw_text(luma, HUD_WIDTH, HUD_HEIGHT, text, HUD_TEXT_X, 6u + HUD_LINE_HEIGHT * index,
-                      value);
-}
-
-inline void draw_graph(uint8_t *surface, uint8_t ink, int hdr)
-{
-    overlay_draw_text_colored(surface, HUD_WIDTH, HUD_HEIGHT,
-                              "Frame pacing interval (CPU), 0-50 ms", 16, 144, ink, 148u, 118u,
-                              hdr);
-    const unsigned base = 210;
-    for (unsigned i = 0; i < graph.count; ++i)
-    {
-        const unsigned us = graph.samples[(graph.next + graph.samples.size() - graph.count + i) %
-                                          graph.samples.size()];
-        const unsigned ms = us / 1000u;
-        const unsigned y = base - std::min(50u, ms);
-        uint8_t bar_y = hdr ? ink : 176u;
-        uint8_t bar_u = 82u;
-        uint8_t bar_v = 110u;
-        if (ms >= 35u)
-        {
-            bar_y = hdr ? ink : 172u;
-            bar_u = 116u;
-            bar_v = 172u;
-        }
-        else if (ms >= 22u)
-        {
-            bar_y = hdr ? ink : 180u;
-            bar_u = 64u;
-            bar_v = 162u;
-        }
-        overlay_fill_rect_nv12(surface, HUD_WIDTH, HUD_HEIGHT, 16u + i * 4u, y, 3u, base - y + 1u,
-                               bar_y, bar_u, bar_v, hdr);
-    }
+    hud_rgba_dimensions(level, width, height);
 }
 
 inline uint32_t estimate_total_latency_ms(const native_agc_metrics_t *metrics)
@@ -237,6 +364,328 @@ inline uint32_t estimate_total_latency_ms(const native_agc_metrics_t *metrics)
     return host_ms + net_ms + dec_ms;
 }
 
+inline void draw_frametime_area_graph(const RgbaCanvas &cv, int gx, int gy, int gw, int gh,
+                                      uint32_t total_ms, uint32_t target_fps)
+{
+    const RgbaColor inset_top{9, 15, 29, 232};
+    const RgbaColor inset_bot{7, 11, 21, 238};
+    const RgbaColor inset_rim{42, 58, 88, 175};
+    const RgbaColor muted{148, 163, 184, 255};
+    const RgbaColor subtle_dash{56, 76, 110, 145};
+
+    fill_rounded_rect_grad(cv, gx, gy, gw, gh, 10.0f, inset_top, inset_bot);
+    stroke_rounded_rect(cv, gx, gy, gw, gh, 10.0f, inset_rim);
+
+    draw_ttf(cv, kHudFontLabel, gx + 12, gy + 17, muted, "FRAMETIME");
+    char right_lbl[64];
+    const float target_ms = 1000.0f / static_cast<float>(target_fps ? target_fps : 60u);
+    std::snprintf(right_lbl, sizeof(right_lbl), "Total ~%u ms  |  Alvo %.1f ms", total_ms,
+                  static_cast<double>(target_ms));
+    const int r_w = measure_ttf(kHudFontLabel, right_lbl);
+    draw_ttf(cv, kHudFontLabel, gx + gw - 12 - r_w, gy + 17, muted, right_lbl);
+
+    const int plot_x = gx + 12;
+    const int plot_w = gw - 24;
+    const int plot_top = gy + 24;
+    const int plot_bot = gy + gh - 9;
+    const int plot_h = plot_bot - plot_top;
+
+    const float guide_norm = std::clamp(target_ms / 33.0f, 0.1f, 0.9f);
+    const int guide_y = plot_bot - static_cast<int>(guide_norm * static_cast<float>(plot_h) + 0.5f);
+    for (int dx = 0; dx < plot_w; dx += 6)
+        draw_hline(cv, plot_x + dx, guide_y, std::min(3, plot_w - dx), subtle_dash);
+
+    const unsigned max_pts = 160u;
+    const unsigned count = std::min(graph.count, max_pts);
+    if (count < 2u)
+        return;
+
+    const unsigned start_idx = graph.count > count ? (graph.count - count) : 0u;
+    std::array<float, 160> pts_x{};
+    std::array<float, 160> pts_y{};
+    std::array<uint32_t, 160> pts_ms{};
+    const float x_step = static_cast<float>(plot_w - 1) / static_cast<float>(count - 1u);
+
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const unsigned us =
+            graph.samples[(graph.next + graph.samples.size() - graph.count + start_idx + i) %
+                          graph.samples.size()];
+        const uint32_t ms = std::min<uint32_t>(33u, us / 1000u);
+        const float norm = std::clamp(static_cast<float>(us) / 33000.0f, 0.03f, 1.0f);
+        pts_x[i] = static_cast<float>(plot_x) + static_cast<float>(i) * x_step;
+        pts_y[i] = static_cast<float>(plot_bot) - norm * static_cast<float>(plot_h);
+        pts_ms[i] = ms;
+    }
+
+    // Soft vertical translucent gradient under curve
+    for (int px = plot_x; px < plot_x + plot_w; ++px)
+    {
+        const float u =
+            static_cast<float>(px - plot_x) / std::max(1.0f, static_cast<float>(plot_w - 1));
+        const float fi = u * static_cast<float>(count - 1u);
+        const unsigned i0 = std::min(count - 2u, static_cast<unsigned>(fi));
+        const float frac = fi - static_cast<float>(i0);
+        const float cy = pts_y[i0] + (pts_y[i0 + 1u] - pts_y[i0]) * frac;
+        const int y0 = std::max(plot_top, static_cast<int>(std::ceil(cy)));
+        const bool spike = pts_ms[i0] >= 25u || pts_ms[i0 + 1u] >= 25u;
+        const uint8_t cr = spike ? 251u : 34u;
+        const uint8_t cg = spike ? 191u : 211u;
+        const uint8_t cb = spike ? 36u : 238u;
+        for (int py = y0; py <= plot_bot; ++py)
+        {
+            const float depth = 1.0f - static_cast<float>(py - y0) / std::max(1, plot_bot - y0 + 1);
+            cv.blend_px(px, py, {cr, cg, cb, static_cast<uint8_t>(depth * 74.0f)});
+        }
+    }
+
+    // Smooth anti-aliased glowing line
+    for (unsigned i = 0; i + 1u < count; ++i)
+    {
+        const uint32_t peak = std::max(pts_ms[i], pts_ms[i + 1u]);
+        const RgbaColor line_col = peak >= 28u   ? RgbaColor{248, 113, 113, 255}
+                                   : peak >= 21u ? RgbaColor{251, 191, 36, 255}
+                                                 : RgbaColor{56, 224, 244, 255};
+        draw_aa_segment(cv, pts_x[i], pts_y[i], pts_x[i + 1u], pts_y[i + 1u], 1.15f, line_col);
+    }
+}
+
+inline void refresh_hud_rgba_surface(uint32_t *surface, const native_agc_metrics_t *metrics,
+                                     uint32_t video_width, uint32_t video_height,
+                                     uint32_t output_width, uint32_t output_height,
+                                     uint32_t output_refresh_x100, int hdr, int level = 3)
+{
+    (void)video_width;
+    (void)output_width;
+    (void)output_height;
+    uint32_t w = HUD_WIDTH;
+    uint32_t h = HUD_HEIGHT;
+    hud_rgba_dimensions(level, &w, &h);
+    const RgbaCanvas cv{surface, w, h};
+    cv.clear();
+
+    const RgbaColor card_top{13, 20, 36, 228};
+    const RgbaColor card_bot{7, 11, 22, 238};
+    const RgbaColor card_rim{68, 92, 134, 195};
+    const RgbaColor tile_top{22, 33, 56, 222};
+    const RgbaColor tile_bot{15, 24, 42, 228};
+    const RgbaColor tile_rim{52, 72, 108, 175};
+
+    const RgbaColor white{248, 250, 252, 255};
+    const RgbaColor muted{148, 163, 184, 255};
+    const RgbaColor cyan{56, 224, 244, 255};
+    const RgbaColor ok_col{74, 222, 128, 255};
+    const RgbaColor warn_col{251, 191, 36, 255};
+    const RgbaColor bad_col{248, 113, 113, 255};
+
+    const uint32_t total_ms = estimate_total_latency_ms(metrics);
+    const uint32_t fps_int = (metrics->rendering_fps_x100 + 50u) / 100u;
+    const uint32_t target = metrics->target_fps ? metrics->target_fps : 60u;
+    const bool drop_warn = metrics->network_drop_percent_x100 > 50u;
+    const bool fps_warn = (fps_int + 3u < target) || metrics->rtt_ms > 20u || total_ms > 30u;
+    const RgbaColor health = drop_warn ? bad_col : fps_warn ? warn_col : ok_col;
+
+    const char *codec_name = metrics->video_codec == 2 ? "PyroWave"
+                             : metrics->video_codec    ? "HEVC"
+                                                       : "H.264";
+    const uint32_t mbps = metrics->bitrate_kbps ? (metrics->bitrate_kbps + 500u) / 1000u
+                                                : (metrics->target_bitrate_kbps + 500u) / 1000u;
+    const uint64_t dec_us = metrics->decode_average_us;
+    char buf[96];
+
+    if (level == 1)
+    {
+        fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 20.0f, card_top,
+                               card_bot);
+        stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 20.0f, card_rim);
+        draw_glow_dot(cv, 20.0f, 20.0f, 3.8f, 9.0f, health);
+
+        std::snprintf(buf, sizeof(buf), "%u.%01u", metrics->rendering_fps_x100 / 100u,
+                      (metrics->rendering_fps_x100 % 100u) / 10u);
+        draw_ttf(cv, kHudFontValue, 34, 26, white, buf);
+        const int fps_w = measure_ttf(kHudFontValue, buf);
+        draw_ttf(cv, kHudFontLabel, 38 + fps_w, 26, muted, "FPS");
+
+        draw_vline(cv, 108, 10, 20, {56, 76, 110, 160});
+        std::snprintf(buf, sizeof(buf), "~%u ms", total_ms);
+        draw_ttf(cv, kHudFontValue, 118, 26, white, buf);
+
+        if (hdr)
+        {
+            draw_pill_chip(cv, static_cast<int>(w) - 10, 9, 22, "HDR", {72, 46, 14, 230},
+                           {245, 158, 11, 180}, {252, 211, 77, 255});
+        }
+        return;
+    }
+
+    if (level == 2)
+    {
+        fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 14.0f, card_top,
+                               card_bot);
+        stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 14.0f, card_rim);
+        draw_glow_dot(cv, 20.0f, 20.0f, 3.8f, 9.0f, health);
+
+        std::snprintf(buf, sizeof(buf), "%u FPS", fps_int);
+        draw_ttf(cv, kHudFontValue, 34, 26, white, buf);
+
+        int rx = static_cast<int>(w) - 12;
+        if (hdr)
+        {
+            const int cw = draw_pill_chip(cv, rx, 9, 22, "HDR", {72, 46, 14, 230},
+                                          {245, 158, 11, 180}, {252, 211, 77, 255});
+            rx -= cw + 6;
+        }
+        draw_pill_chip(cv, rx, 9, 22, codec_name, {14, 58, 78, 230}, {34, 211, 238, 170},
+                       {103, 232, 249, 255});
+
+        draw_vline(cv, 108, 10, 20, {56, 76, 110, 160});
+        std::snprintf(buf, sizeof(buf), "%u Mbps", mbps);
+        draw_ttf(cv, kHudFontValue, 120, 26, white, buf);
+
+        draw_vline(cv, 216, 10, 20, {56, 76, 110, 160});
+        if (metrics->rtt_valid)
+            std::snprintf(buf, sizeof(buf), "Rede %u ms", metrics->rtt_ms);
+        else
+            std::snprintf(buf, sizeof(buf), "Total ~%u ms", total_ms);
+        draw_ttf(cv, kHudFontValue, 228, 26, white, buf);
+
+        draw_vline(cv, 336, 10, 20, {56, 76, 110, 160});
+        std::snprintf(buf, sizeof(buf), "Dec %llu.%01llu ms",
+                      static_cast<unsigned long long>(dec_us / 1000u),
+                      static_cast<unsigned long long>((dec_us % 1000u) / 100u));
+        draw_ttf(cv, kHudFontValue, 348, 26, cyan, buf);
+
+        draw_vline(cv, 444, 10, 20, {56, 76, 110, 160});
+        std::snprintf(buf, sizeof(buf), "Perda %u.%01u%%",
+                      metrics->network_drop_percent_x100 / 100u,
+                      (metrics->network_drop_percent_x100 % 100u) / 10u);
+        draw_ttf(cv, kHudFontValue, 456, 26, drop_warn ? bad_col : ok_col, buf);
+        return;
+    }
+
+    // Level 3: Detailed rounded glass HUD (540 x 212 px)
+    fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 16.0f, card_top,
+                           card_bot);
+    stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 16.0f, card_rim);
+
+    // Subtle top cyan accent bar inset cleanly inside top radius
+    for (int x = 18; x < static_cast<int>(w) - 18; ++x)
+    {
+        const float u = static_cast<float>(x - 18) / static_cast<float>(w - 36);
+        const RgbaColor ac = lerp_color({34, 211, 238, 235}, {56, 189, 248, 235}, u);
+        cv.blend_px(x, 1, ac);
+        cv.blend_px(x, 2, ac);
+    }
+
+    // Hero FPS section
+    draw_glow_dot(cv, 24.0f, 34.0f, 4.5f, 11.0f, health);
+    std::snprintf(buf, sizeof(buf), "%u.%01u", metrics->rendering_fps_x100 / 100u,
+                  (metrics->rendering_fps_x100 % 100u) / 10u);
+    draw_ttf(cv, kHudFontHero, 40, 48, white, buf);
+    const int hero_w = measure_ttf(kHudFontHero, buf);
+
+    draw_ttf(cv, kHudFontLabel, 48 + hero_w, 29, cyan, "FPS");
+    std::snprintf(buf, sizeof(buf), "%u.%01u rede", metrics->incoming_fps_x100 / 100u,
+                  (metrics->incoming_fps_x100 % 100u) / 10u);
+    draw_ttf(cv, kHudFontLabel, 48 + hero_w, 46, muted, buf);
+
+    // Right-aligned status pills
+    int pill_rx = static_cast<int>(w) - 14;
+    if (hdr)
+    {
+        const int cw = draw_pill_chip(cv, pill_rx, 21, 24, "HDR", {72, 46, 14, 230},
+                                      {245, 158, 11, 185}, {252, 211, 77, 255});
+        pill_rx -= cw + 6;
+    }
+    {
+        const int cw = draw_pill_chip(cv, pill_rx, 21, 24, codec_name, {14, 58, 78, 230},
+                                      {34, 211, 238, 175}, {103, 232, 249, 255});
+        pill_rx -= cw + 6;
+    }
+    {
+        const char *res_tag = video_height >= 2000u   ? "4K"
+                              : video_height >= 1400u ? "1440p"
+                                                      : "1080p";
+        std::snprintf(buf, sizeof(buf), "%s %uHz", res_tag, (output_refresh_x100 + 50u) / 100u);
+        draw_pill_chip(cv, pill_rx, 21, 24, buf, {28, 40, 66, 230}, {72, 92, 130, 190},
+                       {203, 213, 225, 255});
+    }
+
+    draw_hline(cv, 14, 59, static_cast<int>(w) - 28, {46, 64, 98, 150});
+
+    // 4 equal telemetry tiles
+    const int tile_w = 122;
+    const int tile_h = 58;
+    const int tile_y = 68;
+    const int tile_gap = 8;
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const int tx = 14 + i * (tile_w + tile_gap);
+        fill_rounded_rect_grad(cv, tx, tile_y, tile_w, tile_h, 10.0f, tile_top, tile_bot);
+        stroke_rounded_rect(cv, tx, tile_y, tile_w, tile_h, 10.0f, tile_rim);
+    }
+
+    // Tile 1: DECODE
+    draw_ttf(cv, kHudFontLabel, 24, 84, muted, "DECODE");
+    std::snprintf(buf, sizeof(buf), "%llu.%02llu ms",
+                  static_cast<unsigned long long>(dec_us / 1000u),
+                  static_cast<unsigned long long>((dec_us % 1000u) / 10u));
+    draw_ttf(cv, kHudFontValue, 24, 106, white, buf);
+    if (metrics->video_codec == 2)
+        std::snprintf(
+            buf, sizeof(buf), "GPU %llu.%02llu ms",
+            static_cast<unsigned long long>(metrics->gpu_render_average_us / 1000u),
+            static_cast<unsigned long long>((metrics->gpu_render_average_us % 1000u) / 10u));
+    else
+        std::snprintf(buf, sizeof(buf), "p95 %llu.%01llu ms",
+                      static_cast<unsigned long long>(metrics->decode_p95_us / 1000u),
+                      static_cast<unsigned long long>((metrics->decode_p95_us % 1000u) / 100u));
+    draw_ttf(cv, kHudFontLabel, 24, 121, muted, buf);
+
+    // Tile 2: REDE
+    draw_ttf(cv, kHudFontLabel, 154, 84, muted, "REDE");
+    if (metrics->rtt_valid)
+    {
+        std::snprintf(buf, sizeof(buf), "%u ms", metrics->rtt_ms);
+        draw_ttf(cv, kHudFontValue, 154, 106, white, buf);
+        std::snprintf(buf, sizeof(buf), "jitter %u ms", metrics->rtt_variance_ms);
+    }
+    else
+    {
+        std::snprintf(buf, sizeof(buf), "LAN");
+        draw_ttf(cv, kHudFontValue, 154, 106, white, buf);
+        std::snprintf(buf, sizeof(buf), "direta");
+    }
+    draw_ttf(cv, kHudFontLabel, 154, 121, muted, buf);
+
+    // Tile 3: BANDA
+    draw_ttf(cv, kHudFontLabel, 284, 84, muted, "BANDA");
+    std::snprintf(buf, sizeof(buf), "%u Mbps", mbps);
+    draw_ttf(cv, kHudFontValue, 284, 106, white, buf);
+    std::snprintf(
+        buf, sizeof(buf), "%s",
+        moonlight::effective_pacing_name(metrics->pacing_mode, metrics->vrr_api_active != 0));
+    draw_ttf(cv, kHudFontLabel, 284, 121, muted, buf);
+
+    // Tile 4: PERDA
+    draw_ttf(cv, kHudFontLabel, 414, 84, muted, "PERDA");
+    std::snprintf(buf, sizeof(buf), "%u.%01u%%", metrics->network_drop_percent_x100 / 100u,
+                  (metrics->network_drop_percent_x100 % 100u) / 10u);
+    draw_ttf(cv, kHudFontValue, 414, 106, drop_warn ? bad_col : ok_col, buf);
+    if (metrics->video_codec == 2)
+        std::snprintf(buf, sizeof(buf), "%llu pacotes",
+                      static_cast<unsigned long long>(metrics->lost_packets));
+    else
+        std::snprintf(buf, sizeof(buf), "%u stutters",
+                      graph_total_stutters.load(std::memory_order_relaxed));
+    draw_ttf(cv, kHudFontLabel, 414, 121, muted, buf);
+
+    // Smooth frametime area chart
+    draw_frametime_area_graph(cv, 14, 134, static_cast<int>(w) - 28, 66, total_ms, target);
+}
+
+// NV12 conversion wrapper for HEVC / H.264 Native AGC presenter (uses same modern glass design).
 inline void refresh_hud_surface(uint8_t *surface, const native_agc_metrics_t *metrics,
                                 uint32_t video_width, uint32_t video_height, uint32_t output_width,
                                 uint32_t output_height, uint32_t output_refresh_x100, int hdr,
@@ -244,160 +693,76 @@ inline void refresh_hud_surface(uint8_t *surface, const native_agc_metrics_t *me
 {
     uint32_t w = HUD_WIDTH;
     uint32_t h = HUD_HEIGHT;
-    hud_dimensions(level, &w, &h);
-    const size_t y_bytes = (size_t)w * h;
-    const size_t uv_bytes = (size_t)w * (h / 2u);
+    hud_rgba_dimensions(level, &w, &h);
 
-    uint8_t *luma = surface;
-    char line[112];
-    const uint8_t text_luma = hdr ? 143u : 244u;
-    const uint8_t bg_luma = hdr ? 28u : 30u;
-    const uint8_t accent_luma = hdr ? 136u : 182u;
+    static thread_local std::array<uint32_t, HUD_WIDTH * HUD_HEIGHT> rgba_scratch{};
+    refresh_hud_rgba_surface(rgba_scratch.data(), metrics, video_width, video_height, output_width,
+                             output_height, output_refresh_x100, hdr, level);
 
-    memset(luma, bg_luma, y_bytes);
-    memset(surface + y_bytes, 128, uv_bytes);
-    if (!hdr)
-        overlay_fill_rect_nv12(surface, w, h, 0, 0, w, h, bg_luma, 148u, 118u, hdr);
-
-    const uint32_t total_ms = estimate_total_latency_ms(metrics);
-    const uint32_t fps_int = (metrics->rendering_fps_x100 + 50u) / 100u;
-    const uint32_t target = metrics->target_fps ? metrics->target_fps : 60u;
-    const bool drop_warn = metrics->network_drop_percent_x100 > 50u;
-    const bool fps_warn = (fps_int + 3u < target) || metrics->rtt_ms > 20u || total_ms > 30u;
-    const uint8_t dot_luma = hdr ? text_luma : drop_warn ? 172u : fps_warn ? 180u : 176u;
-    const uint8_t dot_u = drop_warn ? 116u : fps_warn ? 64u : 82u;
-    const uint8_t dot_v = drop_warn ? 172u : fps_warn ? 162u : 110u;
-
-    if (level == 1)
+    const size_t y_bytes = static_cast<size_t>(w) * h;
+    uint8_t *uv = surface + y_bytes;
+    for (uint32_t py = 0; py < h; ++py)
     {
-        // Eclipse Minimal pill (320x28): cyan accent + health dot + FPS + latency
-        overlay_fill_rect_nv12(surface, w, h, 0, 0, 4u, h, accent_luma, 158u, 52u, hdr);
-        overlay_fill_rect_nv12(surface, w, h, 14u, 9u, 10u, 10u, dot_luma, dot_u, dot_v, hdr);
-        snprintf(line, sizeof(line), "%u.%01u fps | ~%u ms", metrics->rendering_fps_x100 / 100u,
-                 (metrics->rendering_fps_x100 % 100u) / 10u, total_ms);
-        overlay_draw_text(luma, w, h, line, 34u, 9u, text_luma);
-        return;
-    }
+        for (uint32_t px = 0; px < w; ++px)
+        {
+            const uint32_t c = rgba_scratch[static_cast<size_t>(py) * w + px];
+            const float a = static_cast<float>((c >> 24u) & 0xffu) / 255.0f;
+            const float r = (static_cast<float>(c & 0xffu) * a + 10.0f * (1.0f - a)) / 255.0f;
+            const float g =
+                (static_cast<float>((c >> 8u) & 0xffu) * a + 14.0f * (1.0f - a)) / 255.0f;
+            const float b =
+                (static_cast<float>((c >> 16u) & 0xffu) * a + 24.0f * (1.0f - a)) / 255.0f;
 
-    if (level == 2)
+            const float yf = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+            const float max_luma = hdr ? 158.0f : 235.0f;
+            const float min_luma = 16.0f;
+            surface[static_cast<size_t>(py) * w + px] = static_cast<uint8_t>(
+                std::clamp(min_luma + yf * (max_luma - min_luma), 16.0f, 235.0f));
+
+            if ((px & 1u) == 0u && (py & 1u) == 0u)
+            {
+                const float cbf = hdr ? 0.0f : (-0.1146f * r - 0.3854f * g + 0.5f * b);
+                const float crf = hdr ? 0.0f : (0.5f * r - 0.4542f * g - 0.0458f * b);
+                const size_t uv_idx = static_cast<size_t>(py / 2u) * w + px;
+                uv[uv_idx] = static_cast<uint8_t>(std::clamp(128.0f + cbf * 224.0f, 16.0f, 240.0f));
+                uv[uv_idx + 1u] =
+                    static_cast<uint8_t>(std::clamp(128.0f + crf * 224.0f, 16.0f, 240.0f));
+            }
+        }
+    }
+}
+
+inline void overlay_draw_text_scaled(uint8_t *luma, uint32_t width, uint32_t height,
+                                     const char *text, uint32_t x, uint32_t y, uint8_t value,
+                                     uint32_t glyph_width, uint32_t glyph_height)
+{
+    while (*text && x + glyph_width <= width && y + glyph_height <= height)
     {
-        // Eclipse Compact bar (832x28)
-        overlay_fill_rect_nv12(surface, w, h, 0, 0, 4u, h, accent_luma, 158u, 52u, hdr);
-        overlay_fill_rect_nv12(surface, w, h, 12u, 9u, 10u, 10u, dot_luma, dot_u, dot_v, hdr);
-        const char *codec = metrics->video_codec == 2 ? "Pyro"
-                            : metrics->video_codec    ? "HEVC"
-                                                      : "H264";
-        const uint32_t mbps = metrics->bitrate_kbps ? (metrics->bitrate_kbps + 500u) / 1000u
-                                                    : (metrics->target_bitrate_kbps + 500u) / 1000u;
-        if (metrics->rtt_valid)
-            snprintf(line, sizeof(line),
-                     "%u fps | net %ums | dec %llu.%01llums | ~%ums | %uM | loss %u.%01u%% | %s%s",
-                     fps_int, metrics->rtt_ms,
-                     (unsigned long long)(metrics->decode_average_us / 1000u),
-                     (unsigned long long)((metrics->decode_average_us % 1000u) / 100u), total_ms,
-                     mbps, metrics->network_drop_percent_x100 / 100u,
-                     (metrics->network_drop_percent_x100 % 100u) / 10u, codec, hdr ? " HDR" : "");
-        else
-            snprintf(line, sizeof(line),
-                     "%u fps | dec %llu.%01llums | ~%ums | %uM | loss %u.%01u%% | %s%s", fps_int,
-                     (unsigned long long)(metrics->decode_average_us / 1000u),
-                     (unsigned long long)((metrics->decode_average_us % 1000u) / 100u), total_ms,
-                     mbps, metrics->network_drop_percent_x100 / 100u,
-                     (metrics->network_drop_percent_x100 % 100u) / 10u, codec, hdr ? " HDR" : "");
-        overlay_draw_text(luma, w, h, line, 30u, 9u, text_luma);
-        return;
+        uint8_t character = static_cast<uint8_t>(*text++);
+        const uint8_t *glyph;
+
+        if (character < 0x20u || character > 0x7fu)
+            character = '?';
+        glyph = hud_font + (character - 0x20u) * 8u;
+        for (uint32_t row = 0; row < glyph_height; ++row)
+        {
+            uint32_t source_row = row * 8u / glyph_height;
+            for (uint32_t bit = 0; bit < glyph_width; ++bit)
+            {
+                uint32_t source_bit = bit * 8u / glyph_width;
+                if (glyph[source_row] & static_cast<uint8_t>(1u << source_bit))
+                    luma[(y + row) * width + x + bit] = value;
+            }
+        }
+        x += glyph_width;
     }
+}
 
-    // Eclipse Detailed panel (832x220): cyan header bar + full metrics + colored graph
-    overlay_fill_rect_nv12(surface, HUD_WIDTH, HUD_HEIGHT, 0, 0, HUD_WIDTH, 3u, accent_luma, 158u,
-                           52u, hdr);
-    const uint64_t decode_us = metrics->decode_average_us;
-    const uint64_t p95_us = metrics->decode_p95_us;
-
-    snprintf(line, sizeof(line), "Video stream: %ux%u %u.%02u FPS (Codec: %s%s) / slices %u of %u",
-             video_width, video_height, metrics->incoming_fps_x100 / 100u,
-             metrics->incoming_fps_x100 % 100u,
-             metrics->video_codec == 2 ? "PyroWave"
-             : metrics->video_codec    ? "HEVC"
-                                       : "H.264",
-             hdr ? " / HDR" : "", metrics->slices_observed, metrics->slices_requested);
-    hud_line(luma, 0, text_luma, line);
-    snprintf(line, sizeof(line), "Output %ux%u %u.%02u Hz / %s / VSync %s / reserve %llu us%s",
-             output_width, output_height, output_refresh_x100 / 100u, output_refresh_x100 % 100u,
-             moonlight::effective_pacing_name(metrics->pacing_mode, metrics->vrr_api_active != 0),
-             metrics->vsync_enabled ? "on" : "off", (unsigned long long)metrics->pacing_reserve_us,
-             metrics->pacing_mode == 2 && !metrics->vrr_api_active ? " / fixed fallback" : "");
-    hud_line(luma, 1, text_luma, line);
-    if (metrics->video_codec == 2)
-        snprintf(line, sizeof(line), "Decoder: PyroWave / RADV GPU");
-    else if (metrics->pipeline_depth > 1u)
-        snprintf(line, sizeof(line), "Decoder: Videodec2 adaptive x%u / %u cores (mask 0x%llx)",
-                 metrics->pipeline_depth, metrics->decoder_cores,
-                 (unsigned long long)metrics->decoder_cpu_mask);
-    else
-        snprintf(line, sizeof(line), "Decoder: Videodec2 classic / %u cores (mask 0x%llx)",
-                 metrics->decoder_cores, (unsigned long long)metrics->decoder_cpu_mask);
-    hud_line(luma, 2, text_luma, line);
-    if (metrics->video_codec == 2)
-        snprintf(
-            line, sizeof(line), "GPU decode avg: %llu.%02llu ms / GPU render avg: %llu.%02llu ms",
-            (unsigned long long)(decode_us / 1000), (unsigned long long)((decode_us % 1000) / 10),
-            (unsigned long long)(metrics->gpu_render_average_us / 1000),
-            (unsigned long long)((metrics->gpu_render_average_us % 1000) / 10));
-    else
-        snprintf(line, sizeof(line),
-                 "Decode (last second): %llu.%02llu ms avg / %llu.%02llu ms p95 / "
-                 "load %u%%",
-                 (unsigned long long)(decode_us / 1000u),
-                 (unsigned long long)((decode_us % 1000u) / 10u),
-                 (unsigned long long)(p95_us / 1000u), (unsigned long long)((p95_us % 1000u) / 10u),
-                 metrics->decoder_load_permille / 10u);
-    hud_line(luma, 3, text_luma, line);
-    snprintf(line, sizeof(line),
-             "Frame rate: network %u.%02u / decoded %u.%02u / displayed %u.%02u FPS",
-             metrics->incoming_fps_x100 / 100u, metrics->incoming_fps_x100 % 100u,
-             metrics->decoded_fps_x100 / 100u, metrics->decoded_fps_x100 % 100u,
-             metrics->rendering_fps_x100 / 100u, metrics->rendering_fps_x100 % 100u);
-    hud_line(luma, 4, text_luma, line);
-    if (metrics->video_codec == 2)
-        snprintf(line, sizeof(line), "Network: rejected %u / partial %u / lost packets %llu",
-                 metrics->rejected_frames, metrics->partial_frames,
-                 (unsigned long long)metrics->lost_packets);
-    else
-        snprintf(
-            line, sizeof(line), "Network drops: %u.%02u%%  |  Bitrate: %u/%u Mbps  |  Stutters: %u",
-            metrics->network_drop_percent_x100 / 100u, metrics->network_drop_percent_x100 % 100u,
-            (metrics->bitrate_kbps + 500u) / 1000u, (metrics->target_bitrate_kbps + 500u) / 1000u,
-            graph_total_stutters.load(std::memory_order_relaxed));
-    hud_line(luma, 5, text_luma, line);
-    snprintf(line, sizeof(line), "Decoder drops: %u.%02u%% / not displayed: %u / est. total ~%u ms",
-             metrics->decoder_drop_percent_x100 / 100u, metrics->decoder_drop_percent_x100 % 100u,
-             metrics->not_displayed, total_ms);
-    hud_line(luma, 6, text_luma, line);
-    if (metrics->rtt_valid)
-        snprintf(line, sizeof(line), "Average network latency: %u ms (variance: %u ms)",
-                 metrics->rtt_ms, metrics->rtt_variance_ms);
-    else
-        snprintf(line, sizeof(line), "Average network latency: N/A");
-    hud_line(luma, 7, text_luma, line);
-    snprintf(line, sizeof(line),
-             metrics->video_codec == 2
-                 ? "Host processing latency: N/A"
-                 : "Host processing latency min/max/average: %u.%u/%u.%u/%u.%u ms",
-             metrics->host_min_tenths_ms / 10u, metrics->host_min_tenths_ms % 10u,
-             metrics->host_max_tenths_ms / 10u, metrics->host_max_tenths_ms % 10u,
-             metrics->host_average_tenths_ms / 10u, metrics->host_average_tenths_ms % 10u);
-    hud_line(luma, 8, text_luma, line);
-    snprintf(line, sizeof(line),
-             metrics->video_codec == 2
-                 ? "Queue: %u frames now / delay: N/A"
-                 : "Queue: %u frames now / avg %llu.%02llu ms / max %llu.%02llu ms",
-             metrics->pending_frames, (unsigned long long)(metrics->queue_delay_average_us / 1000u),
-             (unsigned long long)((metrics->queue_delay_average_us % 1000u) / 10u),
-             (unsigned long long)(metrics->queue_delay_max_us / 1000u),
-             (unsigned long long)((metrics->queue_delay_max_us % 1000u) / 10u));
-    hud_line(luma, 9, text_luma, line);
-    draw_graph(surface, text_luma, hdr);
+inline void overlay_draw_text(uint8_t *luma, uint32_t width, uint32_t height, const char *text,
+                              uint32_t x, uint32_t y, uint8_t value)
+{
+    overlay_draw_text_scaled(luma, width, height, text, x, y, value, HUD_GLYPH_WIDTH,
+                             HUD_GLYPH_HEIGHT);
 }
 
 inline void overlay_fill_rect(uint8_t *luma, uint32_t width, uint32_t height, uint32_t x,
@@ -410,53 +775,253 @@ inline void overlay_fill_rect(uint8_t *luma, uint32_t width, uint32_t height, ui
     if (rect_height > height - y)
         rect_height = height - y;
     for (uint32_t row = 0; row < rect_height; ++row)
-        memset(luma + (size_t)(y + row) * width + x, value, rect_width);
+        memset(luma + static_cast<size_t>(y + row) * width + x, value, rect_width);
+}
+
+inline void refresh_keyboard_rgba_surface(uint32_t *surface, uint32_t selected, int modifiers,
+                                          int hdr)
+{
+    (void)hdr;
+    const RgbaCanvas cv{surface, KEYBOARD_WIDTH, KEYBOARD_HEIGHT};
+    cv.clear();
+
+    const bool shift_on = (modifiers & MOONLIGHT_KBD_MOD_SHIFT) != 0;
+    const bool ctrl_on = (modifiers & MOONLIGHT_KBD_MOD_CTRL) != 0;
+    const bool alt_on = (modifiers & MOONLIGHT_KBD_MOD_ALT) != 0;
+
+    // Outer Obsidian translucent glass card
+    const RgbaColor card_top{11, 18, 34, 238};
+    const RgbaColor card_bot{6, 10, 21, 246};
+    const RgbaColor card_rim{68, 92, 134, 205};
+    const RgbaColor white{248, 250, 252, 255};
+    const RgbaColor muted{148, 163, 184, 255};
+    const RgbaColor cyan{56, 224, 244, 255};
+    const RgbaColor amber{251, 191, 36, 255};
+
+    fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(KEYBOARD_WIDTH),
+                           static_cast<int>(KEYBOARD_HEIGHT), 18.0f, card_top, card_bot);
+    stroke_rounded_rect(cv, 0, 0, static_cast<int>(KEYBOARD_WIDTH),
+                        static_cast<int>(KEYBOARD_HEIGHT), 18.0f, card_rim);
+
+    // Top Cyan -> Sky -> Amber accent line
+    for (int x = 20; x < static_cast<int>(KEYBOARD_WIDTH) - 20; ++x)
+    {
+        const float u = static_cast<float>(x - 20) / static_cast<float>(KEYBOARD_WIDTH - 40u);
+        const RgbaColor ac =
+            u < 0.65f ? lerp_color({34, 211, 238, 235}, {56, 189, 248, 235}, u / 0.65f)
+                      : lerp_color({56, 189, 248, 235}, {245, 158, 11, 235}, (u - 0.65f) / 0.35f);
+        cv.blend_px(x, 1, ac);
+        cv.blend_px(x, 2, ac);
+    }
+
+    // Header
+    draw_glow_dot(cv, 26.0f, 28.0f, 4.2f, 10.5f, (shift_on || ctrl_on || alt_on) ? amber : cyan);
+    draw_ttf(cv, kHudFontValue, 42, 34, white, "ECLIPSE TECLADO");
+
+    int right_x = static_cast<int>(KEYBOARD_WIDTH) - 18;
+    if (alt_on)
+    {
+        const int cw = draw_pill_chip(cv, right_x, 17, 22, "ALT", {72, 46, 14, 236},
+                                      {245, 158, 11, 200}, {252, 211, 77, 255});
+        right_x -= cw + 6;
+    }
+    if (ctrl_on)
+    {
+        const int cw = draw_pill_chip(cv, right_x, 17, 22, "CTRL", {72, 46, 14, 236},
+                                      {245, 158, 11, 200}, {252, 211, 77, 255});
+        right_x -= cw + 6;
+    }
+    if (shift_on)
+    {
+        const int cw = draw_pill_chip(cv, right_x, 17, 22, "SHIFT", {72, 46, 14, 236},
+                                      {245, 158, 11, 200}, {252, 211, 77, 255});
+        right_x -= cw + 6;
+    }
+
+    const char *hint = "X: Digitar  |  Quad: Apagar  |  Tri: Shift  |  Opt: Enter  |  O: Fechar";
+    const int hint_w = measure_ttf(kHudFontLabel, hint);
+    if (right_x - hint_w > 220)
+        draw_ttf(cv, kHudFontLabel, right_x - hint_w, 33, muted, hint);
+
+    draw_hline(cv, 16, 54, static_cast<int>(KEYBOARD_WIDTH) - 32, {46, 64, 98, 150});
+
+    // Key grid
+    constexpr int margin_x = 16;
+    constexpr int first_row_y = 64;
+    constexpr int row_h = 49;
+    constexpr int row_gap = 7;
+    constexpr int key_gap = 6;
+    constexpr int total_span = static_cast<int>(KEYBOARD_WIDTH) - margin_x * 2;
+
+    for (uint32_t row = 0; row < moonlight_keyboard_row_count; ++row)
+    {
+        const uint32_t start = moonlight_keyboard_row_offsets[row];
+        const uint32_t end = moonlight_keyboard_row_offsets[row + 1];
+        const uint32_t count = end - start;
+        const int avail_w = total_span - static_cast<int>(count - 1u) * key_gap;
+        const int y = first_row_y + static_cast<int>(row) * (row_h + row_gap);
+
+        int widths[16]{};
+        int used_w = 0;
+        uint32_t widest_col = 0;
+        uint8_t widest_units = 0;
+        for (uint32_t col = 0; col < count; ++col)
+        {
+            const uint8_t u = moonlight_keyboard_keys[start + col].width_units;
+            widths[col] = static_cast<int>(
+                (static_cast<uint32_t>(avail_w) * u + moonlight_keyboard_row_units / 2u) /
+                moonlight_keyboard_row_units);
+            used_w += widths[col];
+            if (u >= widest_units)
+            {
+                widest_units = u;
+                widest_col = col;
+            }
+        }
+        widths[widest_col] += avail_w - used_w;
+
+        int x = margin_x;
+        for (uint32_t col = 0; col < count; ++col)
+        {
+            const uint32_t index = start + col;
+            const moonlight_keyboard_key &k = moonlight_keyboard_keys[index];
+            const int kw = widths[col];
+            const bool focused = index == selected;
+            const bool mod_active = (k.action == moonlight_keyboard_action::shift && shift_on) ||
+                                    (k.action == moonlight_keyboard_action::ctrl && ctrl_on) ||
+                                    (k.action == moonlight_keyboard_action::alt && alt_on);
+
+            RgbaColor top{26, 39, 66, 235};
+            RgbaColor bot{17, 27, 48, 240};
+            RgbaColor rim{58, 80, 120, 185};
+            RgbaColor fg = white;
+
+            if (focused)
+            {
+                top = {16, 86, 114, 248};
+                bot = {11, 58, 82, 250};
+                rim = cyan;
+                fg = white;
+            }
+            else if (mod_active)
+            {
+                top = {86, 54, 16, 242};
+                bot = {58, 36, 10, 246};
+                rim = {245, 158, 11, 230};
+                fg = {252, 211, 77, 255};
+            }
+            else if (k.action == moonlight_keyboard_action::alt_f4)
+            {
+                top = {64, 38, 14, 235};
+                bot = {44, 26, 10, 240};
+                rim = {245, 158, 11, 185};
+                fg = {252, 211, 77, 255};
+            }
+            else if (k.style == moonlight_keyboard_style::primary)
+            {
+                top = {14, 60, 82, 236};
+                bot = {10, 42, 60, 242};
+                rim = {34, 211, 238, 175};
+                fg = {103, 232, 249, 255};
+            }
+            else if (k.style == moonlight_keyboard_style::danger)
+            {
+                top = {58, 22, 34, 232};
+                bot = {40, 15, 24, 238};
+                rim = {248, 113, 113, 155};
+                fg = {252, 165, 165, 255};
+            }
+            else if (row == 0u && k.style == moonlight_keyboard_style::func)
+            {
+                top = {19, 32, 56, 234};
+                bot = {13, 22, 40, 240};
+                rim = {52, 76, 116, 185};
+                fg = {103, 232, 249, 255};
+            }
+            else if (k.style == moonlight_keyboard_style::func ||
+                     k.style == moonlight_keyboard_style::modifier)
+            {
+                top = {19, 30, 52, 232};
+                bot = {13, 21, 38, 238};
+                rim = {48, 68, 104, 175};
+                fg = {203, 213, 225, 255};
+            }
+
+            fill_rounded_rect_grad(cv, x, y, kw, row_h, 9.0f, top, bot);
+            stroke_rounded_rect(cv, x, y, kw, row_h, 9.0f, rim);
+            if (focused)
+            {
+                stroke_rounded_rect(cv, x + 1, y + 1, kw - 2, row_h - 2, 8.0f, cyan);
+                draw_hline(cv, x + 10, y + 2, std::max(0, kw - 20), {165, 243, 252, 175});
+            }
+            else if (mod_active)
+            {
+                draw_glow_dot(cv, static_cast<float>(x + 10), static_cast<float>(y + 10), 2.5f,
+                              5.5f, amber);
+            }
+
+            const char *label = moonlight_keyboard_label(index, shift_on);
+            const bool use_value_font = measure_ttf(kHudFontValue, label) <= kw - 10;
+            const HudFontSpec &font = use_value_font ? kHudFontValue : kHudFontLabel;
+            const int tw = measure_ttf(font, label);
+            const int tx = x + (kw - tw) / 2;
+            const int ty = y + (row_h + font.ascent) / 2 - 2;
+
+            // Show alternate shifted symbol in top-right corner on non-letter dual-symbol keys
+            const bool dual_sym =
+                k.action == moonlight_keyboard_action::key && k.normal[0] != '\0' &&
+                k.normal[1] == '\0' && k.shifted[0] != '\0' && k.shifted[1] == '\0' &&
+                k.normal[0] != k.shifted[0] && !(k.normal[0] >= 'a' && k.normal[0] <= 'z');
+            if (dual_sym)
+            {
+                const char *alt_label = shift_on ? k.normal : k.shifted;
+                const int alt_w = measure_ttf(kHudFontLabel, alt_label);
+                draw_ttf(cv, kHudFontLabel, x + kw - alt_w - 6, y + 15, {130, 150, 182, 210},
+                         alt_label);
+            }
+
+            draw_ttf(cv, font, tx, dual_sym ? (ty + 5) : ty, fg, label);
+            x += kw + key_gap;
+        }
+    }
 }
 
 inline void refresh_keyboard_surface(uint8_t *surface, uint32_t selected, int shifted, int hdr)
 {
-    static const uint32_t margin = 18u;
-    static const uint32_t gap = 8u;
-    static const uint32_t row_height = 54u;
-    static const uint32_t first_row_y = 70u;
-    uint8_t *luma = surface;
-    uint8_t text_luma = hdr ? 143u : 245u;
+    static thread_local std::vector<uint32_t> rgba_scratch;
+    const size_t pixels = static_cast<size_t>(KEYBOARD_WIDTH) * KEYBOARD_HEIGHT;
+    if (rgba_scratch.size() != pixels)
+        rgba_scratch.resize(pixels);
 
-    memset(luma, 44, KEYBOARD_Y_BYTES);
-    memset(surface + KEYBOARD_Y_BYTES, 128, KEYBOARD_UV_BYTES);
-    overlay_draw_text(luma, KEYBOARD_WIDTH, KEYBOARD_HEIGHT, "Eclipse keyboard", margin, 10u,
-                      text_luma);
-    overlay_draw_text(luma, KEYBOARD_WIDTH, KEYBOARD_HEIGHT,
-                      "Cross: type   Square: backspace   Triangle: shift   Options: enter   "
-                      "Circle: close",
-                      margin, 32u, text_luma);
+    refresh_keyboard_rgba_surface(rgba_scratch.data(), selected, shifted, hdr);
 
-    for (uint32_t row = 0; row < moonlight_keyboard_row_count; ++row)
+    uint8_t *uv = surface + KEYBOARD_Y_BYTES;
+    for (uint32_t py = 0; py < KEYBOARD_HEIGHT; ++py)
     {
-        uint32_t start = moonlight_keyboard_row_offsets[row];
-        uint32_t count = moonlight_keyboard_row_offsets[row + 1] - start;
-        uint32_t key_width = (KEYBOARD_WIDTH - margin * 2u - gap * (count - 1u)) / count;
-        uint32_t row_width = key_width * count + gap * (count - 1u);
-        uint32_t row_x = (KEYBOARD_WIDTH - row_width) / 2u;
-        uint32_t y = first_row_y + row * (row_height + gap);
-
-        for (uint32_t column = 0; column < count; ++column)
+        for (uint32_t px = 0; px < KEYBOARD_WIDTH; ++px)
         {
-            uint32_t index = start + column;
-            uint32_t x = row_x + column * (key_width + gap);
-            const char *label = moonlight_keyboard_label(index, shifted != 0);
-            uint32_t label_width = (uint32_t)strlen(label) * KEYBOARD_GLYPH_WIDTH;
-            uint8_t fill = index == selected ? (hdr ? 112u : 168u) : (hdr ? 60u : 72u);
+            const uint32_t c = rgba_scratch[static_cast<size_t>(py) * KEYBOARD_WIDTH + px];
+            const float a = static_cast<float>((c >> 24u) & 0xffu) / 255.0f;
+            const float r = (static_cast<float>(c & 0xffu) * a + 9.0f * (1.0f - a)) / 255.0f;
+            const float g =
+                (static_cast<float>((c >> 8u) & 0xffu) * a + 13.0f * (1.0f - a)) / 255.0f;
+            const float b =
+                (static_cast<float>((c >> 16u) & 0xffu) * a + 24.0f * (1.0f - a)) / 255.0f;
 
-            if (moonlight_keyboard_keys[index].action == moonlight_keyboard_action::shift &&
-                shifted)
-                fill = hdr ? 92u : 136u;
-            overlay_fill_rect(luma, KEYBOARD_WIDTH, KEYBOARD_HEIGHT, x, y, key_width, row_height,
-                              fill);
-            overlay_draw_text_scaled(luma, KEYBOARD_WIDTH, KEYBOARD_HEIGHT, label,
-                                     x + (key_width - label_width) / 2u,
-                                     y + (row_height - KEYBOARD_GLYPH_HEIGHT) / 2u, text_luma,
-                                     KEYBOARD_GLYPH_WIDTH, KEYBOARD_GLYPH_HEIGHT);
+            const float yf = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+            const float max_luma = hdr ? 158.0f : 235.0f;
+            surface[static_cast<size_t>(py) * KEYBOARD_WIDTH + px] =
+                static_cast<uint8_t>(std::clamp(16.0f + yf * (max_luma - 16.0f), 16.0f, 235.0f));
+
+            if ((px & 1u) == 0u && (py & 1u) == 0u)
+            {
+                const float cbf = hdr ? 0.0f : (-0.1146f * r - 0.3854f * g + 0.5f * b);
+                const float crf = hdr ? 0.0f : (0.5f * r - 0.4542f * g - 0.0458f * b);
+                const size_t uv_idx = static_cast<size_t>(py / 2u) * KEYBOARD_WIDTH + px;
+                uv[uv_idx] = static_cast<uint8_t>(std::clamp(128.0f + cbf * 224.0f, 16.0f, 240.0f));
+                uv[uv_idx + 1u] =
+                    static_cast<uint8_t>(std::clamp(128.0f + crf * 224.0f, 16.0f, 240.0f));
+            }
         }
     }
 }

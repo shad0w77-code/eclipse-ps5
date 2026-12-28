@@ -28,10 +28,11 @@ O **Eclipse PS5** (`Title ID: PPSA99770`, pasta de dados `/data/eclipse`) é a e
 
 - **Velocímetro de rede em tempo real (UDP `48100`):** teste direto da sua rede local entre o PS5 e o PC (usando `tools/host/eclipse-helper.ps1`) com ponteiro animado em Mbps, medição de Ping/Jitter, bateria em degraus (`20 → 150 Mbps`) e aplicação automática de resolução/codec/bitrate recomendada.
 - **Overlay de desempenho em 3 níveis (`Touchpad + R1`):**
-  1. **Mínimo:** pílula compacta com indicador colorido de saúde, FPS e latência total estimada.
-  2. **Compacto:** barra horizontal com FPS, rede (`ms`), decodificação (`ms`), latência total estimada, bitrate em Mbps, perda (%) e codec.
-  3. **Detalhado:** painel completo com métricas de GPU/VideoDec2, ritmo dos quadros com **barras coloridas** (verde/âmbar/vermelho), bitrate atual/alvo e contador de engasgos.
-- **Bitrate Advisor pós-sessão:** monitora perda de pacotes, bitrate efetivo e engasgos durante sessões de 2+ minutos e sugere ajustes conservadores (respeitando sempre os limites seguros do decodificador do PS5).
+  1. **Mínimo:** pílula translúcida com indicador colorido de saúde, FPS e latência total estimada.
+  2. **Compacto (centralizado no topo):** barra fina em vidro com FPS, Mbps, rede (`ms`), decode (`ms`), perda (%), codec e tag HDR.
+  3. **Detalhado:** cartão translúcido com 4 indicadores (Decode, Rede, Banda, Perda), curva suave de frametime e escala automática **2× em 4K**.
+- **Teclado virtual em vidro (`Touchpad + △`):** 6 fileiras completas com **`ESC`**, **`F1–F12`**, **`DEL`**, **`TAB`**, **`SHIFT`/`CTRL`/`ALT`** fixáveis em âmbar, **`WIN`**, **`SPACE`**, **`ALT+F4`**, setas direcionais, **`HOME`**, **`END`**, **`BACK`**, **`ENTER`** e **`FECHAR`**.
+- **Bitrate Advisor opcional:** monitora perda de pacotes e engasgos (com opção de desativar avisos de limite de rede em Configurações).
 - **Perfis Eclipse em 1 clique:**
   - **Qualidade:** *Equilibrado (1080p60)*, *Alto (1440p60)*, *Ultra (4K HDR)*, *Competitivo (1440p120)* e *Economia (1080p H.264)*.
   - **Latência:** *Equilibrado* (V-Sync + Paced), *Responsivo* (sem V-Sync + Unpaced) e *VRR Fluido* (`Paced+VRR Smooth`).
@@ -61,7 +62,7 @@ Isso registra o `Eclipse Helper` na porta **UDP 48100** e abre a regra no firewa
 
 ## Como funciona e como usar (Resumo rápido)
 
-1. **No PC:** abra o **Apollo** (recomendado) ou **Sunshine**. Após parear o PS5, confira na aba **PIN / Clients** do Apollo se o PS5 tem permissão para iniciar aplicativos e controlar entrada (evita erro `403 Permission denied`).
+1. **No PC:** abra o **Solaris** (recomendado), **Apollo** ou **Sunshine**. Após parear o PS5, confira na aba **PIN / Clients** se o PS5 tem permissão para iniciar aplicativos e controlar entrada (evita erro `403 Permission denied`). Para reconhecimento nativo como **DualSense (PS5)** no Solaris, selecione **Solaris Virtual Gamepad (`vhf`)** em Entrada.
 2. **No PS5 (Pareamento):** na aba **PCs**, selecione o PC detectado (ou adicione pelo IPv4), clique em **Parear este PC** e digite o PIN na interface web do Apollo/Sunshine.
 3. **Teste de rede (opcional):** em **Jogos → Testar rede** (ou **Configurações → Eclipse → Testar rede**), rode o Velocímetro UDP para descobrir o bitrate ideal e clique em **Aplicar**.
 4. **Perfis rápidos:** em **Configurações → Eclipse**, escolha um **Perfil de qualidade** (*Equilibrado*, *Alto 1440p*, *Ultra 4K HDR*, *Competitivo 120* ou *Economia*) e um **Modo de latência**. Para **4K 60 FPS**, recomenda-se **50–80 Mbps** com **Pipeline = Clássico**.
@@ -80,7 +81,8 @@ Isso registra o `Eclipse Helper` na porta **UDP 48100** e abre a regra no firewa
 | `Touchpad (clique) + L1` | Encerrar transmissão e voltar ao menu |
 | `Touchpad (clique) + R1` | Ciclar overlay: Desligado → Mínimo → Compacto → Detalhado |
 | `Touchpad (clique) + Quadrado` | Alternar entre controle e modo mouse |
-| `Touchpad (clique) + Triângulo` | Abrir/fechar teclado na tela |
+| `Touchpad (clique) + Triângulo` | Abrir/fechar teclado virtual em vidro (com `F1–F12`) |
+| `Touchpad (clique) + Bolinha (○)` | Enviar `Alt+F4` para fechar o jogo |
 | `Touchpad (clique) + L3` / `R3` | Enviar Back / Guide para o PC |
 
 - **[Tutorial completo em Português (instalação, métricas, perfis e logs via FTP) →](docs/TUTORIAL_PTBR.md)**

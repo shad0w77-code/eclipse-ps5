@@ -1243,7 +1243,7 @@ void native_agc_keyboard_snapshot(int *enabled, uint32_t *selected, int *shifted
 void native_agc_set_keyboard_state(int enabled, uint32_t selected, int shifted)
 {
     std::atomic_store_explicit(&keyboard_selected, selected, std::memory_order_relaxed);
-    std::atomic_store_explicit(&keyboard_shifted, shifted != 0, std::memory_order_relaxed);
+    std::atomic_store_explicit(&keyboard_shifted, shifted & 7, std::memory_order_relaxed);
     std::atomic_store_explicit(&keyboard_enabled, enabled != 0, std::memory_order_release);
     std::atomic_fetch_add_explicit(&keyboard_generation, 1u, std::memory_order_relaxed);
 }
@@ -1469,7 +1469,7 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
     uint32_t overlay_height = draw_keyboard ? KEYBOARD_HEIGHT : hud_h;
     uint32_t overlay_x;
     uint32_t overlay_y;
-    float overlay_alpha = draw_keyboard ? .82f : (level <= 2 ? .78f : .72f);
+    float overlay_alpha = draw_keyboard ? .92f : (level <= 2 ? .86f : .84f);
     unsigned render_waits;
     int32_t result;
     char receipt[512];
@@ -1509,7 +1509,9 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
                           ? render_height * TV_SAFE_INSET_Y / BASE_OUTPUT_HEIGHT
                           : 0u;
     overlay_x = draw_keyboard ? (render_width - KEYBOARD_WIDTH * overlay_scale) / 2u
-                              : overlay_inset_x + HUD_X * overlay_scale;
+                : (draw_hud && level == 2 && render_width > overlay_width * overlay_scale)
+                    ? (render_width - overlay_width * overlay_scale) / 2u
+                    : overlay_inset_x + HUD_X * overlay_scale;
     overlay_y =
         draw_keyboard ? KEYBOARD_Y * overlay_scale : overlay_inset_y + HUD_Y * overlay_scale;
 

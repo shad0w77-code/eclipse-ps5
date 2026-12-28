@@ -126,6 +126,7 @@
   "Keep it open, on the same network as this PS5.": "Mantenha aberto na mesma rede local do PS5.",
   "Kept in the app's own storage: no filesystem access at start-up.": "PS5 / app: Arquivos (Aviso)",
   "Keyboard": "Teclado",
+  "Close game (Alt+F4)": "Fechar jogo (Alt+F4)",
   "Language": "Idioma",
   "Language changes immediately. Automatic follows the console language.": "O idioma muda na hora. Automático segue o idioma do PS5.",
   "Leave stream": "Sair da transmissão",
@@ -376,5 +377,8 @@
   "Show": "Mostrar",
   "Hidden": "Oculto",
   "Show hidden apps": "Mostrar apps ocultos",
-  "All apps are hidden": "Todos os apps estão ocultos"
+  "All apps are hidden": "Todos os apps estão ocultos",
+  "Network limit warnings": "Avisos de limite de rede",
+  "Suggest bitrate changes after a stream if packet loss is detected.": "Sugere alterar o bitrate após uma sessão se detectar perda de pacotes.",
+  "Don't show again": "Não mostrar mais"
 }
