@@ -25,7 +25,24 @@ struct ClientPreferences
     std::uint8_t overlay_level = 1;
     // Post-session network/bitrate advisor popup (off by default).
     bool bitrate_advisor = false;
+    // Eclipse HUD overlay scale in percent (75, 90, 100, 115, 130, 150).
+    std::uint8_t overlay_scale_percent = 100;
 };
+inline std::uint8_t normalize_overlay_scale_percent(int value)
+{
+    switch (value)
+    {
+    case 75:
+    case 90:
+    case 100:
+    case 115:
+    case 130:
+    case 150:
+        return static_cast<std::uint8_t>(value);
+    default:
+        return 100u;
+    }
+}
 inline ClientPreferences &client_preferences()
 {
     static ClientPreferences value = []
@@ -46,8 +63,10 @@ inline ClientPreferences &client_preferences()
                                                  ? static_cast<std::uint8_t>(raw_overlay)
                                                  : 1u;
                 const bool advisor = std::fgetc(f) == 1;
+                const int raw_scale = std::fgetc(f);
+                const std::uint8_t scale = normalize_overlay_scale_percent(raw_scale);
                 p = {b[4] != 0, b[5] != 0, b[6] != 0, statistics,
-                     level,     pictures,  overlay,   advisor};
+                     level,     pictures,  overlay,   advisor, scale};
             }
             std::fclose(f);
         }
@@ -59,6 +78,7 @@ inline bool client_preferences_save(ClientPreferences p)
 {
     if (p.overlay_level < 1u || p.overlay_level > 3u)
         p.overlay_level = 1u;
+    p.overlay_scale_percent = normalize_overlay_scale_percent(p.overlay_scale_percent);
     const auto path = storage::setting_file("prosperolight-client.bin"), tmp = path + ".tmp";
     FILE *f = std::fopen(tmp.c_str(), "wb");
     if (!f)
@@ -74,7 +94,8 @@ inline bool client_preferences_save(ClientPreferences p)
                                static_cast<unsigned char>(p.decoder_level_for_fps),
                                static_cast<unsigned char>(p.decoder_four_pictures),
                                static_cast<unsigned char>(p.overlay_level),
-                               static_cast<unsigned char>(p.bitrate_advisor)};
+                               static_cast<unsigned char>(p.bitrate_advisor),
+                               static_cast<unsigned char>(p.overlay_scale_percent)};
     const bool ok = std::fwrite(b, 1, sizeof(b), f) == sizeof(b);
     const int closed = std::fclose(f);
     if (!ok || closed || std::rename(tmp.c_str(), path.c_str()))

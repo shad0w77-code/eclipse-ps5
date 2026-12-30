@@ -232,11 +232,13 @@ void PyroWaveRenderer::update_hud(const native_agc_metrics_t *metrics, bool enab
     uint32_t selected = 0;
     native_agc_keyboard_snapshot(&keyboard, &selected, &shifted);
     const int level = native_agc_hud_level();
+    const int scale_pct = native_agc_hud_scale_percent();
     const bool show_hud = enabled && level > 0;
     const unsigned kind = keyboard ? 2u : show_hud ? 3u : 0u;
     if (!kind && !overlay_kind_)
         return;
-    const bool changed = kind != overlay_kind_ || (show_hud && level != last_hud_level_) ||
+    const bool changed = kind != overlay_kind_ ||
+                         (show_hud && (level != last_hud_level_ || scale_pct != last_hud_scale_)) ||
                          (keyboard && (selected != last_key_ || shifted != last_shift_));
     if (!changed && (!show_hud || ++overlay_tick_ % 6u != 0))
         return;
@@ -247,7 +249,11 @@ void PyroWaveRenderer::update_hud(const native_agc_metrics_t *metrics, bool enab
     hud_mapped_[0] = keyboard ? KEYBOARD_WIDTH : hud_w;
     hud_mapped_[1] = keyboard ? KEYBOARD_HEIGHT : hud_h;
     hud_mapped_[2] = kind ? 3u : 0u;
-    hud_mapped_[3] = keyboard ? 3u : (show_hud && level == 2) ? 1u : 0u;
+    // Bit 0: center horizontally; Bit 1: anchor bottom; Bit 2: 2x HiDPI HUD; Bits 8..15: scale %
+    hud_mapped_[3] =
+        keyboard ? 3u
+                 : (((show_hud && level == 2) ? 1u : 0u) | 4u |
+                    (static_cast<uint32_t>(std::clamp(scale_pct, 75, 150) & 0xff) << 8u));
     auto *surface = reinterpret_cast<uint8_t *>(hud_mapped_ + 4);
     if (keyboard)
         stream_overlay::refresh_keyboard_rgba_surface(reinterpret_cast<uint32_t *>(surface),
@@ -262,6 +268,7 @@ void PyroWaveRenderer::update_hud(const native_agc_metrics_t *metrics, bool enab
     last_key_ = selected;
     last_shift_ = shifted;
     last_hud_level_ = show_hud ? level : 0;
+    last_hud_scale_ = scale_pct;
     if (!hud_coherent_)
     {
         VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};

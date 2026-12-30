@@ -5216,6 +5216,7 @@ static int prepare_native_session(client_identity_t *identity, gs_server_t *serv
 static void apply_stream_statistics_preference()
 {
     const auto &preferences = prosperolight::client_preferences();
+    native_agc_set_hud_scale_percent(static_cast<int>(preferences.overlay_scale_percent));
     native_agc_set_hud_level(
         preferences.show_statistics_at_start ? static_cast<int>(preferences.overlay_level) : 0);
 }

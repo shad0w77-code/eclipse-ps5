@@ -16,13 +16,13 @@
 #include <cstring>
 #include <vector>
 
-#define HUD_WIDTH 540u
-#define HUD_HEIGHT 212u
-#define HUD_MINIMAL_WIDTH 236u
-#define HUD_MINIMAL_HEIGHT 40u
-#define HUD_COMPACT_WIDTH 680u
-#define HUD_COMPACT_HEIGHT 40u
-#define HUD_RGBA_MAX_BYTES (800u * 260u * 4u)
+#define HUD_WIDTH 1080u
+#define HUD_HEIGHT 424u
+#define HUD_MINIMAL_WIDTH 472u
+#define HUD_MINIMAL_HEIGHT 80u
+#define HUD_COMPACT_WIDTH 1440u
+#define HUD_COMPACT_HEIGHT 80u
+#define HUD_RGBA_MAX_BYTES (1480u * 460u * 4u)
 #define HUD_X 16u
 #define HUD_Y 16u
 #define HUD_GLYPH_WIDTH 8u
@@ -190,12 +190,13 @@ inline void fill_rounded_rect_grad(const RgbaCanvas &cv, int x, int y, int w, in
 }
 
 inline void stroke_rounded_rect(const RgbaCanvas &cv, int x, int y, int w, int h, float r,
-                                RgbaColor col)
+                                RgbaColor col, float thickness = 1.0f)
 {
     const int x0 = std::max(0, x);
     const int y0 = std::max(0, y);
     const int x1 = std::min(static_cast<int>(cv.w), x + w);
     const int y1 = std::min(static_cast<int>(cv.h), y + h);
+    const float half_t = std::max(0.5f, thickness * 0.5f);
     for (int py = y0; py < y1; ++py)
     {
         for (int px = x0; px < x1; ++px)
@@ -203,7 +204,7 @@ inline void stroke_rounded_rect(const RgbaCanvas &cv, int x, int y, int w, int h
             const float d =
                 rounded_rect_sdf(px + 0.5f, py + 0.5f, static_cast<float>(x), static_cast<float>(y),
                                  static_cast<float>(w), static_cast<float>(h), r);
-            const float ring = 1.0f - std::fabs(d + 0.5f);
+            const float ring = (half_t + 0.5f) - std::fabs(d + half_t);
             if (ring > 0.0f)
                 cv.blend_px_alpha(px, py, col, std::clamp(ring, 0.0f, 1.0f));
         }
@@ -332,6 +333,28 @@ inline int draw_pill_chip(const RgbaCanvas &cv, int right_x, int y, int h, const
     return w;
 }
 
+inline int draw_pill_chip_2x(const RgbaCanvas &cv, int right_x, int y, int h, const char *text,
+                             RgbaColor fill, RgbaColor border, RgbaColor text_col)
+{
+    const int tw = measure_ttf(kHudFontLabel2x, text);
+    const int w = tw + 36;
+    const int x = right_x - w;
+    const float r = static_cast<float>(h) * 0.5f;
+    fill_rounded_rect_grad(cv, x, y, w, h, r, fill, fill);
+    stroke_rounded_rect(cv, x, y, w, h, r, border, 2.0f);
+    // Center cap-height visually inside the pill
+    const int baseline_y = y + (h + (kHudFontLabel2x.ascent * 3) / 4) / 2;
+    draw_ttf(cv, kHudFontLabel2x, x + 18, baseline_y, text_col, text);
+    return w;
+}
+
+inline void fill_rect_solid(const RgbaCanvas &cv, int x, int y, int w, int h, RgbaColor col)
+{
+    for (int py = y; py < y + h; ++py)
+        for (int px = x; px < x + w; ++px)
+            cv.blend_px(px, py, col);
+}
+
 inline void hud_rgba_dimensions(int level, uint32_t *width, uint32_t *height)
 {
     if (level == 1)
@@ -373,27 +396,27 @@ inline void draw_frametime_area_graph(const RgbaCanvas &cv, int gx, int gy, int 
     const RgbaColor muted{148, 163, 184, 255};
     const RgbaColor subtle_dash{56, 76, 110, 145};
 
-    fill_rounded_rect_grad(cv, gx, gy, gw, gh, 10.0f, inset_top, inset_bot);
-    stroke_rounded_rect(cv, gx, gy, gw, gh, 10.0f, inset_rim);
+    fill_rounded_rect_grad(cv, gx, gy, gw, gh, 20.0f, inset_top, inset_bot);
+    stroke_rounded_rect(cv, gx, gy, gw, gh, 20.0f, inset_rim, 2.0f);
 
-    draw_ttf(cv, kHudFontLabel, gx + 12, gy + 17, muted, "FRAMETIME");
+    draw_ttf(cv, kHudFontLabel2x, gx + 24, gy + 34, muted, "FRAMETIME");
     char right_lbl[64];
     const float target_ms = 1000.0f / static_cast<float>(target_fps ? target_fps : 60u);
     std::snprintf(right_lbl, sizeof(right_lbl), "Total ~%u ms  |  Alvo %.1f ms", total_ms,
                   static_cast<double>(target_ms));
-    const int r_w = measure_ttf(kHudFontLabel, right_lbl);
-    draw_ttf(cv, kHudFontLabel, gx + gw - 12 - r_w, gy + 17, muted, right_lbl);
+    const int r_w = measure_ttf(kHudFontLabel2x, right_lbl);
+    draw_ttf(cv, kHudFontLabel2x, gx + gw - 24 - r_w, gy + 34, muted, right_lbl);
 
-    const int plot_x = gx + 12;
-    const int plot_w = gw - 24;
-    const int plot_top = gy + 24;
-    const int plot_bot = gy + gh - 9;
+    const int plot_x = gx + 24;
+    const int plot_w = gw - 48;
+    const int plot_top = gy + 48;
+    const int plot_bot = gy + gh - 18;
     const int plot_h = plot_bot - plot_top;
 
     const float guide_norm = std::clamp(target_ms / 33.0f, 0.1f, 0.9f);
     const int guide_y = plot_bot - static_cast<int>(guide_norm * static_cast<float>(plot_h) + 0.5f);
-    for (int dx = 0; dx < plot_w; dx += 6)
-        draw_hline(cv, plot_x + dx, guide_y, std::min(3, plot_w - dx), subtle_dash);
+    for (int dx = 0; dx < plot_w; dx += 12)
+        fill_rect_solid(cv, plot_x + dx, guide_y, std::min(6, plot_w - dx), 2, subtle_dash);
 
     const unsigned max_pts = 160u;
     const unsigned count = std::min(graph.count, max_pts);
@@ -439,14 +462,14 @@ inline void draw_frametime_area_graph(const RgbaCanvas &cv, int gx, int gy, int 
         }
     }
 
-    // Smooth anti-aliased glowing line
+    // Smooth anti-aliased glowing line (2x HiDPI thickness)
     for (unsigned i = 0; i + 1u < count; ++i)
     {
         const uint32_t peak = std::max(pts_ms[i], pts_ms[i + 1u]);
         const RgbaColor line_col = peak >= 28u   ? RgbaColor{248, 113, 113, 255}
                                    : peak >= 21u ? RgbaColor{251, 191, 36, 255}
                                                  : RgbaColor{56, 224, 244, 255};
-        draw_aa_segment(cv, pts_x[i], pts_y[i], pts_x[i + 1u], pts_y[i + 1u], 1.15f, line_col);
+        draw_aa_segment(cv, pts_x[i], pts_y[i], pts_x[i + 1u], pts_y[i + 1u], 2.1f, line_col);
     }
 }
 
@@ -495,143 +518,145 @@ inline void refresh_hud_rgba_surface(uint32_t *surface, const native_agc_metrics
 
     if (level == 1)
     {
-        fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 20.0f, card_top,
+        fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 40.0f, card_top,
                                card_bot);
-        stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 20.0f, card_rim);
-        draw_glow_dot(cv, 20.0f, 20.0f, 3.8f, 9.0f, health);
+        stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 40.0f, card_rim,
+                            2.0f);
+        draw_glow_dot(cv, 40.0f, 40.0f, 7.6f, 18.0f, health);
 
         std::snprintf(buf, sizeof(buf), "%u.%01u", metrics->rendering_fps_x100 / 100u,
                       (metrics->rendering_fps_x100 % 100u) / 10u);
-        draw_ttf(cv, kHudFontValue, 34, 26, white, buf);
-        const int fps_w = measure_ttf(kHudFontValue, buf);
-        draw_ttf(cv, kHudFontLabel, 38 + fps_w, 26, muted, "FPS");
+        draw_ttf(cv, kHudFontValue2x, 68, 52, white, buf);
+        const int fps_w = measure_ttf(kHudFontValue2x, buf);
+        draw_ttf(cv, kHudFontLabel2x, 76 + fps_w, 52, muted, "FPS");
 
-        draw_vline(cv, 108, 10, 20, {56, 76, 110, 160});
+        fill_rect_solid(cv, 216, 20, 2, 40, {56, 76, 110, 160});
         std::snprintf(buf, sizeof(buf), "~%u ms", total_ms);
-        draw_ttf(cv, kHudFontValue, 118, 26, white, buf);
+        draw_ttf(cv, kHudFontValue2x, 236, 52, white, buf);
 
         if (hdr)
         {
-            draw_pill_chip(cv, static_cast<int>(w) - 10, 9, 22, "HDR", {72, 46, 14, 230},
-                           {245, 158, 11, 180}, {252, 211, 77, 255});
+            draw_pill_chip_2x(cv, static_cast<int>(w) - 20, 18, 44, "HDR", {72, 46, 14, 230},
+                              {245, 158, 11, 180}, {252, 211, 77, 255});
         }
         return;
     }
 
     if (level == 2)
     {
-        fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 14.0f, card_top,
+        fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 28.0f, card_top,
                                card_bot);
-        stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 14.0f, card_rim);
-        draw_glow_dot(cv, 20.0f, 20.0f, 3.8f, 9.0f, health);
+        stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 28.0f, card_rim,
+                            2.0f);
+        draw_glow_dot(cv, 40.0f, 40.0f, 7.6f, 18.0f, health);
 
         std::snprintf(buf, sizeof(buf), "%u FPS", fps_int);
-        draw_ttf(cv, kHudFontValue, 34, 26, white, buf);
+        draw_ttf(cv, kHudFontValue2x, 68, 52, white, buf);
 
-        int rx = static_cast<int>(w) - 12;
+        int rx = static_cast<int>(w) - 24;
         if (hdr)
         {
-            const int cw = draw_pill_chip(cv, rx, 9, 22, "HDR", {72, 46, 14, 230},
-                                          {245, 158, 11, 180}, {252, 211, 77, 255});
-            rx -= cw + 6;
+            const int cw = draw_pill_chip_2x(cv, rx, 18, 44, "HDR", {72, 46, 14, 230},
+                                             {245, 158, 11, 180}, {252, 211, 77, 255});
+            rx -= cw + 12;
         }
-        draw_pill_chip(cv, rx, 9, 22, codec_name, {14, 58, 78, 230}, {34, 211, 238, 170},
-                       {103, 232, 249, 255});
+        draw_pill_chip_2x(cv, rx, 18, 44, codec_name, {14, 58, 78, 230}, {34, 211, 238, 170},
+                          {103, 232, 249, 255});
 
-        draw_vline(cv, 108, 10, 20, {56, 76, 110, 160});
+        fill_rect_solid(cv, 204, 20, 2, 40, {56, 76, 110, 160});
         std::snprintf(buf, sizeof(buf), "%u Mbps", mbps);
-        draw_ttf(cv, kHudFontValue, 120, 26, white, buf);
+        draw_ttf(cv, kHudFontValue2x, 228, 52, white, buf);
 
-        draw_vline(cv, 216, 10, 20, {56, 76, 110, 160});
+        fill_rect_solid(cv, 412, 20, 2, 40, {56, 76, 110, 160});
         if (metrics->rtt_valid)
             std::snprintf(buf, sizeof(buf), "Rede %u ms", metrics->rtt_ms);
         else
             std::snprintf(buf, sizeof(buf), "Total ~%u ms", total_ms);
-        draw_ttf(cv, kHudFontValue, 228, 26, white, buf);
+        draw_ttf(cv, kHudFontValue2x, 436, 52, white, buf);
 
-        draw_vline(cv, 336, 10, 20, {56, 76, 110, 160});
+        fill_rect_solid(cv, 632, 20, 2, 40, {56, 76, 110, 160});
         std::snprintf(buf, sizeof(buf), "Dec %llu.%01llu ms",
                       static_cast<unsigned long long>(dec_us / 1000u),
                       static_cast<unsigned long long>((dec_us % 1000u) / 100u));
-        draw_ttf(cv, kHudFontValue, 348, 26, cyan, buf);
+        draw_ttf(cv, kHudFontValue2x, 656, 52, cyan, buf);
 
-        draw_vline(cv, 444, 10, 20, {56, 76, 110, 160});
+        fill_rect_solid(cv, 860, 20, 2, 40, {56, 76, 110, 160});
         std::snprintf(buf, sizeof(buf), "Perda %u.%01u%%",
                       metrics->network_drop_percent_x100 / 100u,
                       (metrics->network_drop_percent_x100 % 100u) / 10u);
-        draw_ttf(cv, kHudFontValue, 456, 26, drop_warn ? bad_col : ok_col, buf);
+        draw_ttf(cv, kHudFontValue2x, 884, 52, drop_warn ? bad_col : ok_col, buf);
         return;
     }
 
-    // Level 3: Detailed rounded glass HUD (540 x 212 px)
-    fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 16.0f, card_top,
+    // Level 3: Detailed rounded glass HUD (2x HiDPI: 1080 x 424 px)
+    fill_rounded_rect_grad(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 32.0f, card_top,
                            card_bot);
-    stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 16.0f, card_rim);
+    stroke_rounded_rect(cv, 0, 0, static_cast<int>(w), static_cast<int>(h), 32.0f, card_rim, 2.0f);
 
     // Subtle top cyan accent bar inset cleanly inside top radius
-    for (int x = 18; x < static_cast<int>(w) - 18; ++x)
+    for (int x = 44; x < static_cast<int>(w) - 44; ++x)
     {
-        const float u = static_cast<float>(x - 18) / static_cast<float>(w - 36);
+        const float u = static_cast<float>(x - 44) / static_cast<float>(w - 88);
         const RgbaColor ac = lerp_color({34, 211, 238, 235}, {56, 189, 248, 235}, u);
-        cv.blend_px(x, 1, ac);
-        cv.blend_px(x, 2, ac);
+        for (int row = 2; row <= 5; ++row)
+            cv.blend_px(x, row, ac);
     }
 
     // Hero FPS section
-    draw_glow_dot(cv, 24.0f, 34.0f, 4.5f, 11.0f, health);
+    draw_glow_dot(cv, 48.0f, 68.0f, 9.0f, 22.0f, health);
     std::snprintf(buf, sizeof(buf), "%u.%01u", metrics->rendering_fps_x100 / 100u,
                   (metrics->rendering_fps_x100 % 100u) / 10u);
-    draw_ttf(cv, kHudFontHero, 40, 48, white, buf);
-    const int hero_w = measure_ttf(kHudFontHero, buf);
+    draw_ttf(cv, kHudFontHero2x, 80, 96, white, buf);
+    const int hero_w = measure_ttf(kHudFontHero2x, buf);
 
-    draw_ttf(cv, kHudFontLabel, 48 + hero_w, 29, cyan, "FPS");
+    draw_ttf(cv, kHudFontLabel2x, 96 + hero_w, 58, cyan, "FPS");
     std::snprintf(buf, sizeof(buf), "%u.%01u rede", metrics->incoming_fps_x100 / 100u,
                   (metrics->incoming_fps_x100 % 100u) / 10u);
-    draw_ttf(cv, kHudFontLabel, 48 + hero_w, 46, muted, buf);
+    draw_ttf(cv, kHudFontLabel2x, 96 + hero_w, 92, muted, buf);
 
     // Right-aligned status pills
-    int pill_rx = static_cast<int>(w) - 14;
+    int pill_rx = static_cast<int>(w) - 28;
     if (hdr)
     {
-        const int cw = draw_pill_chip(cv, pill_rx, 21, 24, "HDR", {72, 46, 14, 230},
-                                      {245, 158, 11, 185}, {252, 211, 77, 255});
-        pill_rx -= cw + 6;
+        const int cw = draw_pill_chip_2x(cv, pill_rx, 42, 48, "HDR", {72, 46, 14, 230},
+                                         {245, 158, 11, 185}, {252, 211, 77, 255});
+        pill_rx -= cw + 12;
     }
     {
-        const int cw = draw_pill_chip(cv, pill_rx, 21, 24, codec_name, {14, 58, 78, 230},
-                                      {34, 211, 238, 175}, {103, 232, 249, 255});
-        pill_rx -= cw + 6;
+        const int cw = draw_pill_chip_2x(cv, pill_rx, 42, 48, codec_name, {14, 58, 78, 230},
+                                         {34, 211, 238, 175}, {103, 232, 249, 255});
+        pill_rx -= cw + 12;
     }
     {
         const char *res_tag = video_height >= 2000u   ? "4K"
                               : video_height >= 1400u ? "1440p"
                                                       : "1080p";
         std::snprintf(buf, sizeof(buf), "%s %uHz", res_tag, (output_refresh_x100 + 50u) / 100u);
-        draw_pill_chip(cv, pill_rx, 21, 24, buf, {28, 40, 66, 230}, {72, 92, 130, 190},
-                       {203, 213, 225, 255});
+        draw_pill_chip_2x(cv, pill_rx, 42, 48, buf, {28, 40, 66, 230}, {72, 92, 130, 190},
+                          {203, 213, 225, 255});
     }
 
-    draw_hline(cv, 14, 59, static_cast<int>(w) - 28, {46, 64, 98, 150});
+    fill_rect_solid(cv, 28, 118, static_cast<int>(w) - 56, 2, {46, 64, 98, 150});
 
     // 4 equal telemetry tiles
-    const int tile_w = 122;
-    const int tile_h = 58;
-    const int tile_y = 68;
-    const int tile_gap = 8;
+    const int tile_w = 244;
+    const int tile_h = 116;
+    const int tile_y = 136;
+    const int tile_gap = 16;
 
     for (int i = 0; i < 4; ++i)
     {
-        const int tx = 14 + i * (tile_w + tile_gap);
-        fill_rounded_rect_grad(cv, tx, tile_y, tile_w, tile_h, 10.0f, tile_top, tile_bot);
-        stroke_rounded_rect(cv, tx, tile_y, tile_w, tile_h, 10.0f, tile_rim);
+        const int tx = 28 + i * (tile_w + tile_gap);
+        fill_rounded_rect_grad(cv, tx, tile_y, tile_w, tile_h, 20.0f, tile_top, tile_bot);
+        stroke_rounded_rect(cv, tx, tile_y, tile_w, tile_h, 20.0f, tile_rim, 2.0f);
     }
 
     // Tile 1: DECODE
-    draw_ttf(cv, kHudFontLabel, 24, 84, muted, "DECODE");
+    draw_ttf(cv, kHudFontLabel2x, 48, 168, muted, "DECODE");
     std::snprintf(buf, sizeof(buf), "%llu.%02llu ms",
                   static_cast<unsigned long long>(dec_us / 1000u),
                   static_cast<unsigned long long>((dec_us % 1000u) / 10u));
-    draw_ttf(cv, kHudFontValue, 24, 106, white, buf);
+    draw_ttf(cv, kHudFontValue2x, 48, 212, white, buf);
     if (metrics->video_codec == 2)
         std::snprintf(
             buf, sizeof(buf), "GPU %llu.%02llu ms",
@@ -641,48 +666,48 @@ inline void refresh_hud_rgba_surface(uint32_t *surface, const native_agc_metrics
         std::snprintf(buf, sizeof(buf), "p95 %llu.%01llu ms",
                       static_cast<unsigned long long>(metrics->decode_p95_us / 1000u),
                       static_cast<unsigned long long>((metrics->decode_p95_us % 1000u) / 100u));
-    draw_ttf(cv, kHudFontLabel, 24, 121, muted, buf);
+    draw_ttf(cv, kHudFontLabel2x, 48, 242, muted, buf);
 
     // Tile 2: REDE
-    draw_ttf(cv, kHudFontLabel, 154, 84, muted, "REDE");
+    draw_ttf(cv, kHudFontLabel2x, 308, 168, muted, "REDE");
     if (metrics->rtt_valid)
     {
         std::snprintf(buf, sizeof(buf), "%u ms", metrics->rtt_ms);
-        draw_ttf(cv, kHudFontValue, 154, 106, white, buf);
+        draw_ttf(cv, kHudFontValue2x, 308, 212, white, buf);
         std::snprintf(buf, sizeof(buf), "jitter %u ms", metrics->rtt_variance_ms);
     }
     else
     {
         std::snprintf(buf, sizeof(buf), "LAN");
-        draw_ttf(cv, kHudFontValue, 154, 106, white, buf);
+        draw_ttf(cv, kHudFontValue2x, 308, 212, white, buf);
         std::snprintf(buf, sizeof(buf), "direta");
     }
-    draw_ttf(cv, kHudFontLabel, 154, 121, muted, buf);
+    draw_ttf(cv, kHudFontLabel2x, 308, 242, muted, buf);
 
     // Tile 3: BANDA
-    draw_ttf(cv, kHudFontLabel, 284, 84, muted, "BANDA");
+    draw_ttf(cv, kHudFontLabel2x, 568, 168, muted, "BANDA");
     std::snprintf(buf, sizeof(buf), "%u Mbps", mbps);
-    draw_ttf(cv, kHudFontValue, 284, 106, white, buf);
+    draw_ttf(cv, kHudFontValue2x, 568, 212, white, buf);
     std::snprintf(
         buf, sizeof(buf), "%s",
         moonlight::effective_pacing_name(metrics->pacing_mode, metrics->vrr_api_active != 0));
-    draw_ttf(cv, kHudFontLabel, 284, 121, muted, buf);
+    draw_ttf(cv, kHudFontLabel2x, 568, 242, muted, buf);
 
     // Tile 4: PERDA
-    draw_ttf(cv, kHudFontLabel, 414, 84, muted, "PERDA");
+    draw_ttf(cv, kHudFontLabel2x, 828, 168, muted, "PERDA");
     std::snprintf(buf, sizeof(buf), "%u.%01u%%", metrics->network_drop_percent_x100 / 100u,
                   (metrics->network_drop_percent_x100 % 100u) / 10u);
-    draw_ttf(cv, kHudFontValue, 414, 106, drop_warn ? bad_col : ok_col, buf);
+    draw_ttf(cv, kHudFontValue2x, 828, 212, drop_warn ? bad_col : ok_col, buf);
     if (metrics->video_codec == 2)
         std::snprintf(buf, sizeof(buf), "%llu pacotes",
                       static_cast<unsigned long long>(metrics->lost_packets));
     else
         std::snprintf(buf, sizeof(buf), "%u stutters",
                       graph_total_stutters.load(std::memory_order_relaxed));
-    draw_ttf(cv, kHudFontLabel, 414, 121, muted, buf);
+    draw_ttf(cv, kHudFontLabel2x, 828, 242, muted, buf);
 
     // Smooth frametime area chart
-    draw_frametime_area_graph(cv, 14, 134, static_cast<int>(w) - 28, 66, total_ms, target);
+    draw_frametime_area_graph(cv, 28, 268, static_cast<int>(w) - 56, 132, total_ms, target);
 }
 
 // NV12 conversion wrapper for HEVC / H.264 Native AGC presenter (uses same modern glass design).
@@ -695,34 +720,49 @@ inline void refresh_hud_surface(uint8_t *surface, const native_agc_metrics_t *me
     uint32_t h = HUD_HEIGHT;
     hud_rgba_dimensions(level, &w, &h);
 
-    static thread_local std::array<uint32_t, HUD_WIDTH * HUD_HEIGHT> rgba_scratch{};
+    static thread_local std::vector<uint32_t> rgba_scratch;
+    const size_t pixels = static_cast<size_t>(w) * h;
+    if (rgba_scratch.size() != pixels)
+        rgba_scratch.resize(pixels);
     refresh_hud_rgba_surface(rgba_scratch.data(), metrics, video_width, video_height, output_width,
                              output_height, output_refresh_x100, hdr, level);
 
-    const size_t y_bytes = static_cast<size_t>(w) * h;
-    uint8_t *uv = surface + y_bytes;
+    auto sample_rgb = [&](uint32_t px, uint32_t py, float &r, float &g, float &b)
+    {
+        const uint32_t c = rgba_scratch[static_cast<size_t>(py) * w + px];
+        const float a = static_cast<float>((c >> 24u) & 0xffu) / 255.0f;
+        r = (static_cast<float>(c & 0xffu) * a + 10.0f * (1.0f - a)) / 255.0f;
+        g = (static_cast<float>((c >> 8u) & 0xffu) * a + 14.0f * (1.0f - a)) / 255.0f;
+        b = (static_cast<float>((c >> 16u) & 0xffu) * a + 24.0f * (1.0f - a)) / 255.0f;
+    };
+
+    const float max_luma = hdr ? 158.0f : 235.0f;
+    const float min_luma = 16.0f;
+    uint8_t *uv = surface + pixels;
     for (uint32_t py = 0; py < h; ++py)
     {
         for (uint32_t px = 0; px < w; ++px)
         {
-            const uint32_t c = rgba_scratch[static_cast<size_t>(py) * w + px];
-            const float a = static_cast<float>((c >> 24u) & 0xffu) / 255.0f;
-            const float r = (static_cast<float>(c & 0xffu) * a + 10.0f * (1.0f - a)) / 255.0f;
-            const float g =
-                (static_cast<float>((c >> 8u) & 0xffu) * a + 14.0f * (1.0f - a)) / 255.0f;
-            const float b =
-                (static_cast<float>((c >> 16u) & 0xffu) * a + 24.0f * (1.0f - a)) / 255.0f;
-
+            float r, g, b;
+            sample_rgb(px, py, r, g, b);
             const float yf = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-            const float max_luma = hdr ? 158.0f : 235.0f;
-            const float min_luma = 16.0f;
             surface[static_cast<size_t>(py) * w + px] = static_cast<uint8_t>(
                 std::clamp(min_luma + yf * (max_luma - min_luma), 16.0f, 235.0f));
 
             if ((px & 1u) == 0u && (py & 1u) == 0u)
             {
-                const float cbf = hdr ? 0.0f : (-0.1146f * r - 0.3854f * g + 0.5f * b);
-                const float crf = hdr ? 0.0f : (0.5f * r - 0.4542f * g - 0.0458f * b);
+                float r0, g0, b0, r1, g1, b1, r2, g2, b2, r3, g3, b3;
+                const uint32_t px1 = std::min(px + 1u, w - 1u);
+                const uint32_t py1 = std::min(py + 1u, h - 1u);
+                sample_rgb(px, py, r0, g0, b0);
+                sample_rgb(px1, py, r1, g1, b1);
+                sample_rgb(px, py1, r2, g2, b2);
+                sample_rgb(px1, py1, r3, g3, b3);
+                const float ra = (r0 + r1 + r2 + r3) * 0.25f;
+                const float ga = (g0 + g1 + g2 + g3) * 0.25f;
+                const float ba = (b0 + b1 + b2 + b3) * 0.25f;
+                const float cbf = hdr ? 0.0f : (-0.1146f * ra - 0.3854f * ga + 0.5f * ba);
+                const float crf = hdr ? 0.0f : (0.5f * ra - 0.4542f * ga - 0.0458f * ba);
                 const size_t uv_idx = static_cast<size_t>(py / 2u) * w + px;
                 uv[uv_idx] = static_cast<uint8_t>(std::clamp(128.0f + cbf * 224.0f, 16.0f, 240.0f));
                 uv[uv_idx + 1u] =

@@ -143,6 +143,7 @@ enum FormId
     kEclipsePreset,
     kEclipseLatency,
     kEclipseOverlayStyle,
+    kEclipseOverlayScale,
     kEclipseNetTest,
     kEclipseShowHidden,
     kEclipseBitrateAdvisor,
@@ -154,6 +155,16 @@ constexpr hui::gfx::Rect kNetTestPanel{960.0f - 580.0f, 195.0f, 1160.0f, 690.0f}
 constexpr std::uint32_t kOutputChoices[] = {
     MOONLIGHT_OUTPUT_RESOLUTION_AUTO, MOONLIGHT_OUTPUT_RESOLUTION_1080P,
     MOONLIGHT_OUTPUT_RESOLUTION_1440P, MOONLIGHT_OUTPUT_RESOLUTION_2160P};
+
+constexpr std::uint8_t kOverlayScaleChoices[] = {75, 90, 100, 115, 130, 150};
+
+int overlay_scale_choice_index(std::uint8_t percent)
+{
+    for (int i = 0; i < 6; ++i)
+        if (kOverlayScaleChoices[i] == percent)
+            return i;
+    return 2; // 100%
+}
 
 int output_choice_index(std::uint32_t output_resolution)
 {
@@ -678,6 +689,10 @@ void View::build()
         .add_choice(kEclipseOverlayStyle, i18n::tr("Overlay style"),
                     {i18n::tr("Minimal"), i18n::tr("Compact"), i18n::tr("Detailed")}, 0)
         .description = i18n::tr("Layout shown when toggling statistics during a stream.");
+    form_
+        .add_choice(kEclipseOverlayScale, i18n::tr("Overlay size"),
+                    {"75%", "90%", "100%", "115%", "130%", "150%"}, 2)
+        .description = i18n::tr("Scales the on-screen performance overlay.");
     form_.add_action(kEclipseNetTest, i18n::tr("Test network")).text = "UDP 48100";
     form_.row(kEclipseNetTest)->chevron = true;
     form_.row(kEclipseNetTest)->description =
@@ -1184,6 +1199,9 @@ void View::sync_settings_from_config()
     const int overlay_idx =
         std::clamp(static_cast<int>(prosperolight::client_preferences().overlay_level) - 1, 0, 2);
     form_.set_choice(kEclipseOverlayStyle, overlay_idx);
+    form_.set_choice(kEclipseOverlayScale,
+                     overlay_scale_choice_index(
+                         prosperolight::client_preferences().overlay_scale_percent));
     form_.row(kEclipseNetTest)->disabled = (host == nullptr);
     form_.set_toggle(kEclipseShowHidden, show_hidden_apps_);
     form_.set_toggle(kEclipseBitrateAdvisor, prosperolight::client_preferences().bitrate_advisor);
@@ -1404,6 +1422,17 @@ void View::apply_setting(int id)
         auto preferences = prosperolight::client_preferences();
         preferences.overlay_level = static_cast<std::uint8_t>(
             std::clamp(form_.choice_index(kEclipseOverlayStyle), 0, 2) + 1);
+        if (!prosperolight::client_preferences_save(preferences))
+            toasts_.push(ui::StatusKind::danger, i18n::tr("Could not save client settings"),
+                         i18n::tr("Try again."));
+        sync_settings_from_config();
+        return;
+    }
+    case kEclipseOverlayScale:
+    {
+        auto preferences = prosperolight::client_preferences();
+        preferences.overlay_scale_percent =
+            kOverlayScaleChoices[std::clamp(form_.choice_index(kEclipseOverlayScale), 0, 5)];
         if (!prosperolight::client_preferences_save(preferences))
             toasts_.push(ui::StatusKind::danger, i18n::tr("Could not save client settings"),
                          i18n::tr("Try again."));
@@ -2956,10 +2985,16 @@ void View::draw_quick_settings(ui::Canvas &canvas, ui::Painter &paint, bool host
                   resolution_name(config.stream_resolution), config.stream_fps, config.bitrate_mbps,
                   codec_name(config));
 
-    const char *o_val = !prefs.show_statistics_at_start ? i18n::tr("Off")
-                        : prefs.overlay_level == 3u     ? i18n::tr("Detailed")
-                        : prefs.overlay_level == 2u     ? i18n::tr("Compact")
-                                                        : i18n::tr("Minimal");
+    const char *o_name = !prefs.show_statistics_at_start ? i18n::tr("Off")
+                         : prefs.overlay_level == 3u     ? i18n::tr("Detailed")
+                         : prefs.overlay_level == 2u     ? i18n::tr("Compact")
+                                                         : i18n::tr("Minimal");
+    char o_val[64];
+    if (prefs.show_statistics_at_start && prefs.overlay_scale_percent != 100u)
+        std::snprintf(o_val, sizeof(o_val), "%s \xC2\xB7 %u%%", o_name,
+                      static_cast<unsigned>(prefs.overlay_scale_percent));
+    else
+        std::snprintf(o_val, sizeof(o_val), "%s", o_name);
 
     const auto lpreset = eclipse::detect_latency_preset(
         config.vsync_enabled, moonlight::presentation_mode(), moonlight::vrr_profile());

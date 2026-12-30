@@ -380,5 +380,7 @@
   "All apps are hidden": "Todos os apps estão ocultos",
   "Network limit warnings": "Avisos de limite de rede",
   "Suggest bitrate changes after a stream if packet loss is detected.": "Sugere alterar o bitrate após uma sessão se detectar perda de pacotes.",
-  "Don't show again": "Não mostrar mais"
+  "Don't show again": "Não mostrar mais",
+  "Overlay size": "Tamanho do overlay",
+  "Scales the on-screen performance overlay.": "Ajusta a escala do overlay de desempenho na tela."
 }

@@ -17,6 +17,7 @@
 using namespace stream_overlay;
 
 #include <atomic>
+#include <cmath>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -76,10 +77,10 @@ static_assert(PROSPEROLIGHT_FLIP_POLL_US >= 100 && PROSPEROLIGHT_FLIP_POLL_US <=
 #define GPU_TIMESTAMP_OFFSET 0xcf000u
 #define GPU_TICK_PICOSECONDS UINT64_C(10021)
 
+static_assert(HUD_SURFACE_OFFSET + HUD_SURFACE_BYTES <= GPU_TIMESTAMP_OFFSET,
+              "HUD overlay surface must not overlap the GPU timestamp words");
 static_assert(HUD_SURFACE_OFFSET + KEYBOARD_SURFACE_BYTES <= GPU_TIMESTAMP_OFFSET,
-              "overlay surfaces must not overlap the GPU timestamp words");
-static_assert(HUD_SURFACE_BYTES <= KEYBOARD_SURFACE_BYTES,
-              "the HUD shares the keyboard overlay allocation");
+              "keyboard overlay surface must not overlap the GPU timestamp words");
 static_assert(GPU_TIMESTAMP_OFFSET + 64u <= SHADER_MEMORY_BYTES,
               "GPU timestamp words must stay inside shader memory");
 
@@ -471,7 +472,7 @@ static int render_frame(int video, int buffer_index, void *target, uint8_t *memo
                         uint32_t output_width, uint32_t output_height, int64_t render_marker,
                         uint32_t flip_mode, bool *submitted, uint32_t *word_count, int hdr,
                         int draw_overlay, uint32_t overlay_width, uint32_t overlay_height,
-                        uint32_t overlay_x, uint32_t overlay_y, uint32_t overlay_scale,
+                        uint32_t overlay_x, uint32_t overlay_y, float overlay_scale,
                         float overlay_alpha)
 {
     if (submitted)
@@ -521,7 +522,7 @@ static int render_frame(int video, int buffer_index, void *target, uint8_t *memo
     if (!defaults || visible_width == 0 || visible_height == 0 || visible_width > pitch ||
         visible_height > surface_height || (pitch & 1u) != 0 || y_bytes > UINT32_MAX ||
         uv_bytes > UINT32_MAX || y_bytes + uv_bytes > source_bytes || output_width == 0 ||
-        output_height == 0 || overlay_scale == 0)
+        output_height == 0 || overlay_scale <= 0.0f)
         return -1;
 
     blocks = *(agc_register_t ***)defaults;
@@ -796,6 +797,7 @@ static native_agc_presenter_t presenter = {
 static uint8_t agc_initialized;
 static std::atomic<int> hud_level = 0;
 static std::atomic<int> hud_preferred_level = 3;
+static std::atomic<int> hud_scale_percent = 100;
 static std::atomic<int> keyboard_enabled = 0;
 static std::atomic<uint32_t> keyboard_selected = 0;
 static std::atomic<int> keyboard_shifted = 0;
@@ -1233,6 +1235,20 @@ int native_agc_hud_level(void)
     return std::atomic_load_explicit(&hud_level, std::memory_order_relaxed);
 }
 
+void native_agc_set_hud_scale_percent(int percent)
+{
+    if (percent < 75)
+        percent = 75;
+    else if (percent > 150)
+        percent = 150;
+    std::atomic_store_explicit(&hud_scale_percent, percent, std::memory_order_relaxed);
+}
+
+int native_agc_hud_scale_percent(void)
+{
+    return std::atomic_load_explicit(&hud_scale_percent, std::memory_order_relaxed);
+}
+
 void native_agc_keyboard_snapshot(int *enabled, uint32_t *selected, int *shifted)
 {
     *enabled = keyboard_enabled.load(std::memory_order_acquire);
@@ -1459,7 +1475,7 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
     int draw_overlay = draw_keyboard || draw_hud;
     uint32_t render_width;
     uint32_t render_height;
-    uint32_t overlay_scale;
+    float overlay_scale;
     uint32_t overlay_inset_x;
     uint32_t overlay_inset_y;
     uint32_t hud_w = HUD_WIDTH;
@@ -1499,21 +1515,43 @@ static int present_frame(const void *source, size_t source_bytes, uint32_t pitch
         update_presenter_output_status(NULL);
     render_width = output.width;
     render_height = output.height;
-    overlay_scale = render_width / BASE_OUTPUT_WIDTH;
-    if (!overlay_scale)
-        overlay_scale = 1u;
+    const float base_scale =
+        static_cast<float>(render_width) / static_cast<float>(BASE_OUTPUT_WIDTH);
     overlay_inset_x = std::atomic_load_explicit(&tv_safe_area, std::memory_order_relaxed)
                           ? render_width * TV_SAFE_INSET_X / BASE_OUTPUT_WIDTH
                           : 0u;
     overlay_inset_y = std::atomic_load_explicit(&tv_safe_area, std::memory_order_relaxed)
                           ? render_height * TV_SAFE_INSET_Y / BASE_OUTPUT_HEIGHT
                           : 0u;
-    overlay_x = draw_keyboard ? (render_width - KEYBOARD_WIDTH * overlay_scale) / 2u
-                : (draw_hud && level == 2 && render_width > overlay_width * overlay_scale)
-                    ? (render_width - overlay_width * overlay_scale) / 2u
-                    : overlay_inset_x + HUD_X * overlay_scale;
-    overlay_y =
-        draw_keyboard ? KEYBOARD_Y * overlay_scale : overlay_inset_y + HUD_Y * overlay_scale;
+    if (draw_keyboard)
+    {
+        overlay_scale = base_scale;
+        const uint32_t disp_w =
+            static_cast<uint32_t>(std::lround(static_cast<float>(KEYBOARD_WIDTH) * overlay_scale));
+        overlay_x = render_width > disp_w ? (render_width - disp_w) / 2u : 0u;
+        overlay_y = static_cast<uint32_t>(std::lround(static_cast<float>(KEYBOARD_Y) * base_scale));
+    }
+    else
+    {
+        const float pct = static_cast<float>(native_agc_hud_scale_percent()) / 100.0f;
+        overlay_scale = (base_scale * 0.5f) * pct;
+        const uint32_t max_w = render_width > overlay_inset_x * 2u
+                                   ? render_width - overlay_inset_x * 2u
+                                   : render_width;
+        const float max_scale = static_cast<float>(max_w) / static_cast<float>(overlay_width);
+        if (overlay_scale > max_scale)
+            overlay_scale = max_scale;
+        if (overlay_scale < 0.1f)
+            overlay_scale = 0.1f;
+        const uint32_t disp_w =
+            static_cast<uint32_t>(std::lround(static_cast<float>(overlay_width) * overlay_scale));
+        overlay_x = (draw_hud && level == 2 && render_width > disp_w)
+                        ? (render_width - disp_w) / 2u
+                        : overlay_inset_x +
+                              static_cast<uint32_t>(std::lround(static_cast<float>(HUD_X) * base_scale));
+        overlay_y = overlay_inset_y +
+                    static_cast<uint32_t>(std::lround(static_cast<float>(HUD_Y) * base_scale));
+    }
 
     if (defer_flip)
         stream_overlay::graph.record(true, moonlight::performance_now_us(),

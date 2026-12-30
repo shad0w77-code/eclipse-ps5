@@ -28,27 +28,48 @@ void main() {
     if(outside) rgb=vec4(0,0,0,1);
     if(hud.kind!=0u) {
         if(hud.kind==3u) {
-            int scale=conversion.blueExtent.y>=3000.0 ? 2 : 1;
-            int yOrigin=(hud.flags&2u)!=0u
-                ? int(conversion.blueExtent.z)-int(hud.height)*scale-(conversion.range.w<0.999 ? 54 : 36)*scale
-                : (conversion.range.w<0.999 ? 54 : 18)*scale;
-            int xOrigin=(hud.flags&1u)!=0u
-                ? (int(conversion.blueExtent.y)-int(hud.width)*scale)/2
-                : (conversion.range.w<0.999 ? 80 : 20)*scale;
-            ivec2 origin=ivec2(xOrigin,yOrigin);
-            ivec2 pos=ivec2(gl_FragCoord.xy)-origin;
-            if(all(greaterThanEqual(pos,ivec2(0))) && pos.x<int(hud.width)*scale && pos.y<int(hud.height)*scale) {
-                pos/=scale;
-                uint at=uint(pos.y)*hud.width+uint(pos.x);
-                vec4 c=unpackUnorm4x8(hud.pixels[at]);
-                if(c.a>0.002) {
-                    vec3 uiRgb=c.rgb;
+            float baseScale=conversion.blueExtent.y>=3000.0 ? 2.0 : (conversion.blueExtent.y>=2400.0 ? 1.3333333 : 1.0);
+            bool isHidpiHud=(hud.flags&4u)!=0u;
+            float texToScreen=baseScale;
+            if(isHidpiHud) {
+                float pct=float((hud.flags>>8u)&0xffu);
+                if(pct<50.0) pct=100.0;
+                texToScreen=(baseScale*0.5)*(pct/100.0);
+                float maxScaleW=(conversion.blueExtent.y*0.94)/max(1.0,float(hud.width));
+                texToScreen=min(texToScreen,maxScaleW);
+            }
+            float dispW=float(hud.width)*texToScreen;
+            float dispH=float(hud.height)*texToScreen;
+            float yOrigin=(hud.flags&2u)!=0u
+                ? conversion.blueExtent.z-dispH-(conversion.range.w<0.999 ? 54.0 : 36.0)*baseScale
+                : (conversion.range.w<0.999 ? 54.0 : 18.0)*baseScale;
+            float xOrigin=(hud.flags&1u)!=0u
+                ? (conversion.blueExtent.y-dispW)*0.5
+                : (conversion.range.w<0.999 ? 80.0 : 20.0)*baseScale;
+            vec2 local=gl_FragCoord.xy-vec2(xOrigin,yOrigin);
+            if(local.x>=0.0 && local.y>=0.0 && local.x<dispW && local.y<dispH) {
+                vec2 src=local/texToScreen-0.5;
+                vec2 clamped=clamp(src,vec2(0.0),vec2(float(hud.width-1u),float(hud.height-1u)));
+                ivec2 p0=ivec2(floor(clamped));
+                ivec2 p1=min(p0+ivec2(1),ivec2(int(hud.width)-1,int(hud.height)-1));
+                vec2 f=clamp(clamped-vec2(p0),vec2(0.0),vec2(1.0));
+                vec4 c00=unpackUnorm4x8(hud.pixels[uint(p0.y)*hud.width+uint(p0.x)]);
+                vec4 c10=unpackUnorm4x8(hud.pixels[uint(p0.y)*hud.width+uint(p1.x)]);
+                vec4 c01=unpackUnorm4x8(hud.pixels[uint(p1.y)*hud.width+uint(p0.x)]);
+                vec4 c11=unpackUnorm4x8(hud.pixels[uint(p1.y)*hud.width+uint(p1.x)]);
+                vec4 pm00=vec4(c00.rgb*c00.a,c00.a);
+                vec4 pm10=vec4(c10.rgb*c10.a,c10.a);
+                vec4 pm01=vec4(c01.rgb*c01.a,c01.a);
+                vec4 pm11=vec4(c11.rgb*c11.a,c11.a);
+                vec4 pm=mix(mix(pm00,pm10,f.x),mix(pm01,pm11,f.x),f.y);
+                if(pm.a>0.002) {
+                    vec3 uiRgb=clamp(pm.rgb/pm.a,0.0,1.0);
                     if(conversion.blueExtent.w>0.5) {
-                        vec3 lin=pow(max(c.rgb,vec3(0.0)),vec3(2.2))*(240.0/10000.0);
+                        vec3 lin=pow(max(uiRgb,vec3(0.0)),vec3(2.2))*(240.0/10000.0);
                         vec3 lm=pow(lin,vec3(0.1593017578125));
                         uiRgb=pow((0.8359375+18.8515625*lm)/(1.0+18.6875*lm),vec3(78.84375));
                     }
-                    rgb=vec4(mix(rgb.rgb,uiRgb,c.a),1.0);
+                    rgb=vec4(mix(rgb.rgb,uiRgb,pm.a),1.0);
                 }
             }
         } else {

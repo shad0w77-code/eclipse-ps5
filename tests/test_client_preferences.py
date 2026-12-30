@@ -26,6 +26,7 @@ int main(int argc, char **argv) {
     const std::string_view mode = argv[2];
     if (mode == "default") {
         assert(!p.custom_fps && p.optimize && p.mute_host && !p.show_statistics_at_start);
+        assert(p.overlay_scale_percent == 100);
         p = {true, false, false, true};
         assert(prosperolight::client_preferences_save(p));
     } else {
@@ -38,15 +39,17 @@ int main(int argc, char **argv) {
         } else if (mode == "statistics-only") {
             // An eight-byte file from 1.000.250 keeps statistics and leaves the decoder options off.
             assert(p.show_statistics_at_start && !p.decoder_level_for_fps &&
-                   !p.decoder_four_pictures);
+                   !p.decoder_four_pictures && p.overlay_scale_percent == 100);
             p.decoder_level_for_fps = true;
+            p.overlay_scale_percent = 130;
             assert(prosperolight::client_preferences_save(p));
         } else if (mode == "decoder-level") {
             assert(p.show_statistics_at_start && p.decoder_level_for_fps &&
-                   !p.decoder_four_pictures);
+                   !p.decoder_four_pictures && p.overlay_scale_percent == 130);
         } else {
             assert(mode == "hidden" && !p.show_statistics_at_start);
-            assert(!p.decoder_level_for_fps && !p.decoder_four_pictures);
+            assert(!p.decoder_level_for_fps && !p.decoder_four_pictures &&
+                   p.overlay_scale_percent == 100);
         }
     }
 }

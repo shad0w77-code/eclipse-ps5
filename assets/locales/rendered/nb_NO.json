@@ -407,5 +407,7 @@
   "Show": "Show",
   "Hidden": "Hidden",
   "Show hidden apps": "Show hidden apps",
-  "All apps are hidden": "All apps are hidden"
+  "All apps are hidden": "All apps are hidden",
+  "Overlay size": "Overlay size",
+  "Scales the on-screen performance overlay.": "Scales the on-screen performance overlay."
 }

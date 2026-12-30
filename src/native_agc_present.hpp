@@ -90,6 +90,8 @@ void native_agc_set_hud_enabled(int enabled);
 int native_agc_hud_enabled(void);
 void native_agc_set_hud_level(int level);
 int native_agc_hud_level(void);
+void native_agc_set_hud_scale_percent(int percent);
+int native_agc_hud_scale_percent(void);
 void native_agc_set_keyboard_state(int enabled, uint32_t selected, int shifted);
 void native_agc_set_tv_safe_area(int enabled);
 /* 1920x1080, 2560x1440 or 3840x2160 for the next presenter; 0, 0 derives the size from the
